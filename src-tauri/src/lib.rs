@@ -42,11 +42,13 @@ pub struct Config {
     pub pool: HashMap<String, Vec<i64>>,
     /// Escribe la recomendación en pick.json para que Listo la pueda seguir.
     pub share_listo: bool,
+    /// Qué pesa más al recomendar: balanced, counter, synergy o comfort (ver draft.ts).
+    pub priority: String,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { lang: String::new(), opacity: 1.0, panel: None, pool: HashMap::new(), share_listo: true }
+        Self { lang: String::new(), opacity: 1.0, panel: None, pool: HashMap::new(), share_listo: true, priority: "balanced".into() }
     }
 }
 
@@ -509,6 +511,7 @@ mod tests {
         assert_eq!((c.opacity, c.panel), (1.0, None));
         // Un config.json de la 0.2: pool vacío y el puente con Listo encendido.
         assert!(c.pool.is_empty() && c.share_listo);
+        assert_eq!(c.priority, "balanced");
         let c: super::Config = serde_json::from_str(r#"{"pool":{"middle":[103,55]},"share_listo":false}"#).unwrap();
         assert_eq!((c.pool["middle"].clone(), c.share_listo), (vec![103, 55], false));
         let c: super::Config = serde_json::from_str(r#"{"opacity":0.5,"panel":[10.0,20.0]}"#).unwrap();

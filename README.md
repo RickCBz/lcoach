@@ -21,6 +21,7 @@ En la selección de campeones, cuando te toca elegir, el panel recomienda el mej
 - **Contra quién:** cada rival pesa según cuánto juega en tu línea (lo dicen las estadísticas del parche). Suma si tu campeón lo contrarresta en la tabla de [counters.ts](src/app/draft/counters.ts) o si le gana en las partidas de Challenger y Grandmaster (con 30 o más). Resta si el rival contrarresta a tu campeón.
 - **Con quién:** suma si combina con un aliado ya fijado ([synergies.ts](src/app/draft/synergies.ts)) o si tu equipo va casi todo con un solo tipo de daño y tu campeón aporta el otro.
 - **Sin nada de eso** (por ejemplo, si eliges primero): tu principal.
+- **Recomendar por** (en «Opciones») cambia qué pesa más: *Equilibrado* (todo lo anterior), *Hacer counter* (ganarle a tu rival de línea), *Sinergia con tu equipo* (combinar con tus aliados y equilibrar el daño) o *Tu principal (salvo counter)* (tu primero de la línea, salvo que el rival lo contrarreste).
 - **Si te toca banear:** los que contrarrestan a los primeros de tu línea, y si no hay ninguno conocido, los más jugados de tu línea. Nunca un campeón de tu pool.
 
 No recomienda lo que ya está fijado, baneado o marcado por un aliado, ni campeones que no tienes. En ARAM no hay turnos y el panel no muestra nada.

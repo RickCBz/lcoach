@@ -92,15 +92,6 @@
   </main>
 } @else {
   <main class="panel" role="tabpanel" aria-labelledby="tab-options">
-    <section class="card">
-      <p class="lead" [innerHTML]="t().lead"></p>
-      <ul>
-        @for (tip of t().tips(hotkey); track $index) {
-          <li [innerHTML]="tip"></li>
-        }
-      </ul>
-    </section>
-
     <section class="card settings" [attr.aria-label]="t().settings">
       <label class="field">
         <span>{{ t().language }}</span>
@@ -129,6 +120,15 @@
           <span class="hint">{{ t().moveHint }}</span>
         }
       </div>
+      <label class="field">
+        <span>{{ t().priority }}</span>
+        <select [value]="cfg().priority" (change)="set({ priority: $any($event.target).value })">
+          @for (p of priorities; track p) {
+            <option [value]="p" [selected]="p === cfg().priority">{{ t().priorities[p] }}</option>
+          }
+        </select>
+      </label>
+      <p class="hint priority-hint">{{ t().priorityHint[cfg().priority] }}</p>
       <label class="switch">
         <span>
           <b>{{ t().shareListo }}</b>
@@ -136,6 +136,15 @@
         </span>
         <input type="checkbox" role="switch" [checked]="cfg().share_listo" (change)="set({ share_listo: $any($event.target).checked })" />
       </label>
+    </section>
+
+    <section class="card">
+      <p class="lead" [innerHTML]="t().lead"></p>
+      <ul>
+        @for (tip of t().tips(hotkey); track $index) {
+          <li [innerHTML]="tip"></li>
+        }
+      </ul>
     </section>
 
     <p class="legal">{{ t().legal }}</p>

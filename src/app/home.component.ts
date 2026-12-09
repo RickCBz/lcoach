@@ -6,6 +6,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { Config, getConfig, saveConfig } from "./config";
 import { loadCatalog } from "./ddragon";
 import { DDRAGON } from "./coach/coach";
+import type { Priority } from "./draft/draft";
 import { LANGS, TEXTS } from "./i18n";
 
 /** Enlace de donación (Ko-fi), el mismo de Listo. */
@@ -33,10 +34,11 @@ export class HomeComponent implements OnInit, OnDestroy {
   readonly year = new Date().getFullYear();
   readonly langs = LANGS;
   readonly roles = ["top", "jungle", "middle", "bottom", "utility", "any"];
+  readonly priorities: Priority[] = ["balanced", "counter", "synergy", "comfort"];
   readonly slots = Array.from({ length: POOL_MAX }, (_, i) => i);
   inGame = signal(false);
   version = signal("");
-  cfg = signal<Config>({ lang: "es", opacity: 1, panel: null, pool: {}, share_listo: true });
+  cfg = signal<Config>({ lang: "es", opacity: 1, panel: null, pool: {}, share_listo: true, priority: "balanced" });
   moving = signal(false);
   tab = signal<"pool" | "options">("pool");
   role = signal("middle");

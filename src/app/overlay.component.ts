@@ -6,7 +6,7 @@ import { Advice, advise, Catalog, LiveGame } from "./coach/coach";
 import type { Builds, Matchups } from "./coach/items";
 import { Config, getConfig } from "./config";
 import { loadBuilds, loadCatalog, loadMatchups } from "./ddragon";
-import { Draft, recommend, SelectData, Why } from "./draft/draft";
+import { Draft, Priority, recommend, SelectData, Why } from "./draft/draft";
 import { TEXTS } from "./i18n";
 
 /** Lo que muestra el panel de ejemplo al moverlo. */
@@ -35,6 +35,7 @@ export class OverlayComponent implements OnInit, OnDestroy {
   private builds?: Builds;
   private matchups?: Matchups;
   private pool: Record<string, number[]> = {};
+  private priority: Priority = "balanced";
   private last: LiveGame | null = null;
   private select: SelectData | null = null;
   /** Lo último mandado a Rust para Listo, para no repetirlo en cada cambio de la selección. */
@@ -98,6 +99,7 @@ export class OverlayComponent implements OnInit, OnDestroy {
   private async apply(cfg: Config) {
     this.opacity.set(cfg.opacity);
     this.pool = cfg.pool ?? {};
+    this.priority = cfg.priority ?? "balanced";
     if (cfg.lang === this.lang && this.cat) return this.refresh();
     this.lang = cfg.lang;
     this.t = TEXTS[cfg.lang] ?? TEXTS["es"];
@@ -123,7 +125,7 @@ export class OverlayComponent implements OnInit, OnDestroy {
       });
     }
     if (this.select) {
-      const d = recommend(this.select, this.pool, cat, this.builds, this.matchups);
+      const d = recommend(this.select, this.pool, cat, this.builds, this.matchups, this.priority);
       this.draft.set(d);
       this.advice.set(null);
       this.share(d);
