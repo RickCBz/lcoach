@@ -48,7 +48,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { lang: String::new(), opacity: 1.0, panel: None, pool: HashMap::new(), share_listo: true, priority: "balanced".into() }
+        Self { lang: "es".into(), opacity: 1.0, panel: None, pool: HashMap::new(), share_listo: true, priority: "balanced".into() }
     }
 }
 
@@ -97,37 +97,15 @@ fn t(lang: &str, key: &str) -> &'static str {
     TEXTS.iter().find(|(k, _)| *k == key).map_or("", |(_, v)| v[i])
 }
 
-/// Idioma de Windows si la app lo tiene; si no, español.
-fn system_lang() -> &'static str {
-    #[cfg(windows)]
-    {
-        #[link(name = "kernel32")]
-        unsafe extern "system" {
-            safe fn GetUserDefaultUILanguage() -> u16;
-        }
-        // Los 10 bits bajos del LANGID son el idioma principal.
-        match GetUserDefaultUILanguage() & 0x3ff {
-            0x09 => return "en",
-            0x16 => return "pt",
-            _ => {}
-        }
-    }
-    "es"
-}
-
 fn config_path(app: &AppHandle) -> Option<PathBuf> {
     Some(app.path().app_config_dir().ok()?.join("config.json"))
 }
 
 fn load_config(app: &AppHandle) -> Config {
-    let mut cfg: Config = config_path(app)
+    config_path(app)
         .and_then(|p| fs::read_to_string(p).ok())
         .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
-    if cfg.lang.is_empty() {
-        cfg.lang = system_lang().into();
-    }
-    cfg
+        .unwrap_or_default()
 }
 
 fn save_config(app: &AppHandle, cfg: &Config) -> Result<(), String> {
@@ -417,6 +395,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| open_home(app)))
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _, e| {
@@ -512,6 +491,7 @@ mod tests {
         // Un config.json de la 0.2: pool vacío y el puente con Listo encendido.
         assert!(c.pool.is_empty() && c.share_listo);
         assert_eq!(c.priority, "balanced");
+        assert_eq!(c.lang, "es");
         let c: super::Config = serde_json::from_str(r#"{"pool":{"middle":[103,55]},"share_listo":false}"#).unwrap();
         assert_eq!((c.pool["middle"].clone(), c.share_listo), (vec![103, 55], false));
         let c: super::Config = serde_json::from_str(r#"{"opacity":0.5,"panel":[10.0,20.0]}"#).unwrap();

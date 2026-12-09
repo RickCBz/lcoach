@@ -21,7 +21,7 @@ En la selección de campeones, cuando te toca elegir, el panel recomienda el mej
 - **Contra quién:** cada rival pesa según cuánto juega en tu línea (lo dicen las estadísticas del parche). Suma si tu campeón lo contrarresta en la tabla de [counters.ts](src/app/draft/counters.ts) o si le gana en las partidas de Challenger y Grandmaster (con 30 o más). Resta si el rival contrarresta a tu campeón.
 - **Con quién:** suma si combina con un aliado ya fijado ([synergies.ts](src/app/draft/synergies.ts)) o si tu equipo va casi todo con un solo tipo de daño y tu campeón aporta el otro.
 - **Sin nada de eso** (por ejemplo, si eliges primero): tu principal.
-- **Recomendar por** (en «Opciones») cambia qué pesa más: *Equilibrado* (todo lo anterior), *Hacer counter* (ganarle a tu rival de línea), *Sinergia con tu equipo* (combinar con tus aliados y equilibrar el daño) o *Tu principal (salvo counter)* (tu primero de la línea, salvo que el rival lo contrarreste).
+- **Prioridad** (en «Opciones») cambia qué pesa más: *Equilibrado* (todo lo anterior), *Hacer counter* (ganarle a tu rival de línea), *Sinergia con tu equipo* (combinar con tus aliados y equilibrar el daño) o *Tu principal (salvo counter)* (tu primero de la línea, salvo que el rival lo contrarreste).
 - **Si te toca banear:** los que contrarrestan a los primeros de tu línea, y si no hay ninguno conocido, los más jugados de tu línea. Nunca un campeón de tu pool.
 
 No recomienda lo que ya está fijado, baneado o marcado por un aliado, ni campeones que no tienes. En ARAM no hay turnos y el panel no muestra nada.
@@ -62,6 +62,10 @@ npm run stats               # builds del parche (ver abajo)
 - [src-tauri/src/client.rs](src-tauri/src/client.rs): lee la selección de campeones del cliente de LoL (lockfile y API local, solo consultas: nunca elige ni banea). `LCOACH_LEAGUE_DIR` cambia la carpeta donde busca el lockfile, para probar con un cliente falso.
 - [src-tauri/src/lib.rs](src-tauri/src/lib.rs): bandeja, panel sobre el juego, atajo, ventana «Abrir» y `pick.json`.
 - [scripts/stats.ts](scripts/stats.ts): arma `src/assets/builds.json` (inicio, primer ítem e ítems que arma cada campeón por rol) con partidas de Challenger y Grandmaster del parche actual, y `src/assets/matchups.json` (quién le gana a quién en cada línea, de los 3 últimos parches), desde la API oficial de Riot (Match-V5). Se corre una vez por parche con una clave de [developer.riotgames.com](https://developer.riotgames.com) en la variable `RIOT_API_KEY`; tarda alrededor de media hora. La clave nunca se guarda en el repo.
+
+### Publicar una versión
+
+Sube `version` en `package.json`, agrega su sección en [CHANGELOG.md](CHANGELOG.md) (el workflow falla sin ella y la usa como notas), une a `master` y crea el tag `vX.Y.Z`. [release.yml](.github/workflows/release.yml) compila el instalador y publica `latest.json`, que es lo que lee el botón «Buscar actualización». La firma del actualizador usa la misma clave que Listo: el repositorio necesita los secretos `TAURI_SIGNING_PRIVATE_KEY` y `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
 
 ### Privacidad
 
