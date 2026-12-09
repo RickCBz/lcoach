@@ -52,7 +52,7 @@ const es = {
     champsError: "No se pudo cargar la lista de campeones. Revisa tu conexión a internet y vuelve a abrir esta ventana.",
     champsLoading: "Cargando campeones…",
     noMatch: (q: string) => `Ningún campeón coincide con «${q}».`,
-    priority: "Recomendar por",
+    priority: "Prioridad",
     priorities: { balanced: "Equilibrado", counter: "Hacer counter", synergy: "Sinergia con tu equipo", comfort: "Tu principal (salvo counter)" } as Record<string, string>,
     priorityHint: {
       balanced: "Mezcla counter, sinergia y tu orden del pool.",
@@ -138,7 +138,7 @@ const en: Texts = {
     champsError: "Couldn't load the champion list. Check your internet connection and open this window again.",
     champsLoading: "Loading champions…",
     noMatch: (q) => `No champion matches “${q}”.`,
-    priority: "Recommend by",
+    priority: "Priority",
     priorities: { balanced: "Balanced", counter: "Counter pick", synergy: "Team synergy", comfort: "Your main (unless countered)" },
     priorityHint: {
       balanced: "Mixes counters, synergy and your pool order.",
@@ -222,7 +222,7 @@ const pt: Texts = {
     champsError: "Não foi possível carregar a lista de campeões. Verifique sua conexão e abra esta janela de novo.",
     champsLoading: "Carregando campeões…",
     noMatch: (q) => `Nenhum campeão corresponde a “${q}”.`,
-    priority: "Recomendar por",
+    priority: "Prioridade",
     priorities: { balanced: "Equilibrado", counter: "Fazer counter", synergy: "Sinergia com o time", comfort: "Seu principal (salvo counter)" },
     priorityHint: {
       balanced: "Mistura counter, sinergia e a ordem do seu pool.",
