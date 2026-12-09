@@ -1,6 +1,14 @@
 mod live;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
+};
 use tauri::{
     image::Image,
     menu::{Menu, MenuItem},
@@ -17,11 +25,165 @@ const MARGIN: f64 = 16.0;
 /// Ventana «Abrir».
 const HOME: (f64, f64) = (420.0, 440.0);
 
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    /// es, en o pt; vacío hasta el primer arranque, que toma el de Windows.
+    pub lang: String,
+    /// Del panel, de 0.3 a 1.
+    pub opacity: f64,
+    /// Esquina superior izquierda del panel en píxeles lógicos; sin guardar, va al borde derecho.
+    pub panel: Option<[f64; 2]>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self { lang: String::new(), opacity: 1.0, panel: None }
+    }
+}
+
 #[derive(Default)]
 struct Shared {
     in_game: AtomicBool,
     /// El jugador ocultó el panel con el atajo; se respeta en la siguiente partida.
     hidden: AtomicBool,
+    /// El panel de ejemplo está abierto para arrastrarlo.
+    moving: AtomicBool,
+    cfg: Mutex<Config>,
+}
+
+impl Shared {
+    fn cfg(&self) -> Config {
+        self.cfg.lock().unwrap().clone()
+    }
+}
+
+/// Textos de Rust en es, en y pt. Una clave desconocida da "".
+const TEXTS: &[(&str, [&str; 3])] = &[
+    ("open", ["Abrir", "Open", "Abrir"]),
+    ("toggle", ["Mostrar u ocultar panel", "Show or hide panel", "Mostrar ou ocultar painel"]),
+    ("quit", ["Salir", "Quit", "Sair"]),
+    ("in_game", ["L Coach · En partida", "L Coach · In game", "L Coach · Em partida"]),
+    ("waiting", ["L Coach · Esperando partida", "L Coach · Waiting for a game", "L Coach · Aguardando partida"]),
+];
+
+fn t(lang: &str, key: &str) -> &'static str {
+    let i = match lang {
+        "en" => 1,
+        "pt" => 2,
+        _ => 0,
+    };
+    TEXTS.iter().find(|(k, _)| *k == key).map_or("", |(_, v)| v[i])
+}
+
+/// Idioma de Windows si la app lo tiene; si no, español.
+fn system_lang() -> &'static str {
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            safe fn GetUserDefaultUILanguage() -> u16;
+        }
+        // Los 10 bits bajos del LANGID son el idioma principal.
+        match GetUserDefaultUILanguage() & 0x3ff {
+            0x09 => return "en",
+            0x16 => return "pt",
+            _ => {}
+        }
+    }
+    "es"
+}
+
+fn config_path(app: &AppHandle) -> Option<PathBuf> {
+    Some(app.path().app_config_dir().ok()?.join("config.json"))
+}
+
+fn load_config(app: &AppHandle) -> Config {
+    let mut cfg: Config = config_path(app)
+        .and_then(|p| fs::read_to_string(p).ok())
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    if cfg.lang.is_empty() {
+        cfg.lang = system_lang().into();
+    }
+    cfg
+}
+
+fn save_config(app: &AppHandle, cfg: &Config) -> Result<(), String> {
+    let path = config_path(app).ok_or("sin carpeta de configuración")?;
+    fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+    fs::write(&path, serde_json::to_string_pretty(cfg).unwrap()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_config(state: State<Shared>) -> Config {
+    state.cfg()
+}
+
+#[tauri::command]
+fn set_config(app: AppHandle, state: State<Shared>, mut cfg: Config) -> Result<(), String> {
+    cfg.opacity = cfg.opacity.clamp(0.3, 1.0);
+    save_config(&app, &cfg)?;
+    let old = std::mem::replace(&mut *state.cfg.lock().unwrap(), cfg.clone());
+    if old.lang != cfg.lang {
+        refresh_tray(&app);
+    }
+    let _ = app.emit("config", cfg);
+    Ok(())
+}
+
+/// Encendido: muestra un panel de ejemplo que se puede arrastrar. Apagado: guarda dónde quedó y vuelve al normal.
+#[tauri::command]
+fn move_panel(app: AppHandle, state: State<Shared>, on: bool) -> Result<(), String> {
+    if on {
+        state.moving.store(true, Ordering::Relaxed);
+        if let Some(w) = app.get_webview_window("overlay") {
+            let _ = w.destroy();
+        }
+        if app.get_webview_window("mover").is_none() {
+            panel_window(&app, "mover").map_err(|e| e.to_string())?;
+        }
+        return Ok(());
+    }
+    if let Some(w) = app.get_webview_window("mover") {
+        if let Ok(p) = w.outer_position() {
+            let p = p.to_logical::<f64>(w.scale_factor().unwrap_or(1.0));
+            let mut cfg = state.cfg();
+            cfg.panel = Some([p.x, p.y]);
+            save_config(&app, &cfg)?;
+            *state.cfg.lock().unwrap() = cfg;
+        }
+        let _ = w.destroy();
+    }
+    state.moving.store(false, Ordering::Relaxed);
+    if state.in_game.load(Ordering::Relaxed) {
+        open_overlay(&app);
+    }
+    Ok(())
+}
+
+/// La posición guardada vale si su esquina cae en alguna pantalla [x, y, ancho, alto]; si no, la de siempre.
+fn panel_position(saved: Option<[f64; 2]>, screens: &[[f64; 4]], default: [f64; 2]) -> [f64; 2] {
+    match saved {
+        Some([x, y]) if screens.iter().any(|s| x >= s[0] && x < s[0] + s[2] && y >= s[1] && y < s[1] + s[3]) => [x, y],
+        _ => default,
+    }
+}
+
+fn refresh_tray(app: &AppHandle) {
+    let lang = app.state::<Shared>().cfg().lang;
+    if let Some(tray) = app.tray_by_id("main") {
+        if let Ok(menu) = tray_menu(app, &lang) {
+            let _ = tray.set_menu(Some(menu));
+        }
+        let on = app.state::<Shared>().in_game.load(Ordering::Relaxed);
+        let _ = tray.set_tooltip(Some(t(&lang, if on { "in_game" } else { "waiting" })));
+    }
+}
+
+fn tray_menu<R: tauri::Runtime, M: Manager<R>>(app: &M, lang: &str) -> tauri::Result<Menu<R>> {
+    let item = |id: &str| MenuItem::with_id(app, id, t(lang, id), true, None::<&str>);
+    Menu::with_items(app, &[&item("open")?, &item("toggle")?, &item("quit")?])
 }
 
 /// Muestra u oculta el panel. Es el mismo texto que `hotkey` en home.component.ts.
@@ -38,8 +200,8 @@ pub fn set_in_game(app: &AppHandle, on: bool) {
     app.state::<Shared>().in_game.store(on, Ordering::Relaxed);
     if let Some(tray) = app.tray_by_id("main") {
         let _ = tray.set_icon(Some(mark(if on { GOLD } else { GRAY })));
-        let _ = tray.set_tooltip(Some(if on { "L Coach · En partida" } else { "L Coach · Esperando partida" }));
     }
+    refresh_tray(app);
     let _ = app.emit("in_game", on);
     if on {
         open_overlay(app);
@@ -52,10 +214,19 @@ pub fn set_in_game(app: &AppHandle, on: bool) {
 /// El panel no recibe el foco ni los clics: LoL sigue en primer plano y se juega igual a través de él.
 /// Se crea ya visible: en Windows, mostrar después una ventana oculta la activa y le quita el foco al juego.
 fn open_overlay(app: &AppHandle) {
-    if app.get_webview_window("overlay").is_some() || app.state::<Shared>().hidden.load(Ordering::Relaxed) {
+    let st = app.state::<Shared>();
+    if app.get_webview_window("overlay").is_some() || st.hidden.load(Ordering::Relaxed) || st.moving.load(Ordering::Relaxed) {
         return;
     }
-    let mut builder = WebviewWindowBuilder::new(app, "overlay", WebviewUrl::default())
+    if let Ok(w) = panel_window(app, "overlay") {
+        let _ = w.set_ignore_cursor_events(true);
+    }
+}
+
+/// El panel («overlay») y su ejemplo para moverlo («mover») son la misma ventana; solo el normal deja pasar los clics.
+fn panel_window(app: &AppHandle, label: &str) -> tauri::Result<tauri::WebviewWindow> {
+    let [x, y] = panel_position(app.state::<Shared>().cfg().panel, &screens(app), overlay_position(app).unwrap_or([0.0, 0.0]));
+    WebviewWindowBuilder::new(app, label, WebviewUrl::default())
         .title("L Coach")
         .inner_size(PANEL.0, PANEL.1)
         .decorations(false)
@@ -65,21 +236,29 @@ fn open_overlay(app: &AppHandle) {
         .skip_taskbar(true)
         .resizable(false)
         .focusable(false)
-        .focused(false);
-    if let Some((x, y)) = overlay_position(app) {
-        builder = builder.position(x, y);
-    }
-    if let Ok(w) = builder.build() {
-        let _ = w.set_ignore_cursor_events(true);
-    }
+        .focused(false)
+        .position(x, y)
+        .build()
+}
+
+/// Pantallas en píxeles lógicos: [x, y, ancho, alto].
+fn screens(app: &AppHandle) -> Vec<[f64; 4]> {
+    let monitors = app.available_monitors().unwrap_or_default();
+    monitors
+        .iter()
+        .map(|m| {
+            let (p, s) = (m.position().to_logical::<f64>(m.scale_factor()), m.size().to_logical::<f64>(m.scale_factor()));
+            [p.x, p.y, s.width, s.height]
+        })
+        .collect()
 }
 
 /// Borde derecho, un poco arriba de la mitad: ahí el HUD de LoL está libre (el minimapa queda abajo).
-fn overlay_position(app: &AppHandle) -> Option<(f64, f64)> {
+fn overlay_position(app: &AppHandle) -> Option<[f64; 2]> {
     let m = app.primary_monitor().ok()??;
     let pos = m.position().to_logical::<f64>(m.scale_factor());
     let size = m.size().to_logical::<f64>(m.scale_factor());
-    Some((pos.x + size.width - PANEL.0 - MARGIN, pos.y + size.height * 0.4 - PANEL.1 / 2.0))
+    Some([pos.x + size.width - PANEL.0 - MARGIN, pos.y + size.height * 0.4 - PANEL.1 / 2.0])
 }
 
 /// Ocultar destruye el panel y mostrar lo crea de nuevo, por la misma razón del foco.
@@ -160,14 +339,15 @@ pub fn run() {
                 .build(),
         )
         .manage(Shared::default())
-        .invoke_handler(tauri::generate_handler![in_game])
+        .invoke_handler(tauri::generate_handler![in_game, get_config, set_config, move_panel])
         .setup(|app| {
-            let item = |id: &str, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
-            let menu = Menu::with_items(app, &[&item("open", "Abrir")?, &item("toggle", "Mostrar u ocultar panel")?, &item("quit", "Salir")?])?;
+            let cfg = load_config(app.handle());
+            let lang = cfg.lang.clone();
+            *app.state::<Shared>().cfg.lock().unwrap() = cfg;
             TrayIconBuilder::with_id("main")
                 .icon(mark(GRAY))
-                .tooltip("L Coach · Esperando partida")
-                .menu(&menu)
+                .tooltip(t(&lang, "waiting"))
+                .menu(&tray_menu(app, &lang)?)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, e| match e.id.as_ref() {
                     "open" => open_home(app),
@@ -207,5 +387,28 @@ mod tests {
         assert_eq!(alpha(6, 26), 255, "cuerpo opaco");
         assert_eq!(alpha(13, 14), 0, "flecha recortada");
         assert_eq!(alpha(22, 13), 0, "punta recortada");
+    }
+
+    #[test]
+    fn saved_panel_must_be_on_a_screen() {
+        let screens = [[0.0, 0.0, 1920.0, 1080.0]];
+        assert_eq!(super::panel_position(Some([100.0, 200.0]), &screens, [1600.0, 300.0]), [100.0, 200.0]);
+        // Guardada en un segundo monitor que ya no está.
+        assert_eq!(super::panel_position(Some([2500.0, 200.0]), &screens, [1600.0, 300.0]), [1600.0, 300.0]);
+        assert_eq!(super::panel_position(None, &screens, [1600.0, 300.0]), [1600.0, 300.0]);
+    }
+
+    #[test]
+    fn tray_texts_fall_back_to_spanish() {
+        assert_eq!(super::t("pt", "quit"), "Sair");
+        assert_eq!(super::t("fr", "quit"), "Salir");
+    }
+
+    #[test]
+    fn config_defaults() {
+        let c: super::Config = serde_json::from_str("{}").unwrap();
+        assert_eq!((c.opacity, c.panel), (1.0, None));
+        let c: super::Config = serde_json::from_str(r#"{"opacity":0.5,"panel":[10.0,20.0]}"#).unwrap();
+        assert_eq!((c.opacity, c.panel), (0.5, Some([10.0, 20.0])));
     }
 }
