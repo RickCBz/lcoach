@@ -1,13 +1,27 @@
-import { Component, computed, OnDestroy, OnInit, signal } from "@angular/core";
+import { Component, computed, effect, ElementRef, OnDestroy, OnInit, signal, viewChild } from "@angular/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Config, getConfig, saveConfig } from "./config";
+import { loadCatalog } from "./ddragon";
+import { DDRAGON } from "./coach/coach";
 import { LANGS, TEXTS } from "./i18n";
 
 /** Enlace de donación (Ko-fi), el mismo de Listo. */
 const DONATE_URL = "https://ko-fi.com/rickcb";
+/** Campeones por línea en «Mi pool». */
+const POOL_MAX = 10;
+
+interface Champ {
+  id: number;
+  name: string;
+  icon: string;
+}
+
+/** Sin tildes ni signos: «kaisa» encuentra a Kai'Sa y «nunu» a Nunu y Willump. */
+const norm = (s: string) =>
+  s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]/gi, "").toLowerCase();
 
 @Component({
   selector: "app-home",
@@ -18,12 +32,37 @@ export class HomeComponent implements OnInit, OnDestroy {
   readonly hotkey = "Ctrl+Shift+B";
   readonly year = new Date().getFullYear();
   readonly langs = LANGS;
+  readonly roles = ["top", "jungle", "middle", "bottom", "utility", "any"];
+  readonly slots = Array.from({ length: POOL_MAX }, (_, i) => i);
   inGame = signal(false);
   version = signal("");
-  cfg = signal<Config>({ lang: "es", opacity: 1, panel: null });
+  cfg = signal<Config>({ lang: "es", opacity: 1, panel: null, pool: {}, share_listo: true });
   moving = signal(false);
+  tab = signal<"pool" | "options">("pool");
+  role = signal("middle");
+  picking = signal(false);
+  query = signal("");
+  champs = signal<Champ[]>([]);
+  champsError = signal(false);
   t = computed(() => (TEXTS[this.cfg().lang] ?? TEXTS["es"]).home);
+  private ddragon = computed(() => (TEXTS[this.cfg().lang] ?? TEXTS["es"]).ddragon);
+  private byId = computed(() => new Map(this.champs().map((c) => [c.id, c])));
+  list = computed(() => this.cfg().pool[this.role()] ?? []);
+  /** Primero los que empiezan con lo escrito ("vi" → Vi antes que Anivia), para que Enter acierte. */
+  filtered = computed(() => {
+    const q = norm(this.query());
+    // Los que ya están en la línea se ven pero no se agregan: «ze» + Enter con Zed ya puesto no suma a Zeri.
+    const hits = this.champs().filter((c) => norm(c.name).includes(q));
+    const starts = (c: Champ) => norm(c.name).startsWith(q);
+    return [...hits.filter(starts), ...hits.filter((c) => !starts(c))];
+  });
+  private search = viewChild<ElementRef<HTMLInputElement>>("search");
   private unlisten?: UnlistenFn;
+
+  constructor() {
+    effect(() => this.search()?.nativeElement.focus());
+    effect(() => this.loadChamps(this.ddragon()));
+  }
 
   async ngOnInit() {
     this.cfg.set(await getConfig());
@@ -44,6 +83,65 @@ export class HomeComponent implements OnInit, OnDestroy {
   set(patch: Partial<Config>, save = true) {
     this.cfg.update((c) => ({ ...c, ...patch }));
     if (save) saveConfig(this.cfg());
+  }
+
+  private async loadChamps(locale: string) {
+    try {
+      const cat = await loadCatalog(locale);
+      // Si se cambió de idioma mientras descargaba, manda la descarga más nueva.
+      if (locale !== this.ddragon()) return;
+      const list = Object.values(cat.champs).map((c) => ({
+        id: Number(c.key),
+        name: c.name,
+        icon: `${DDRAGON}/cdn/${cat.version}/img/champion/${c.image.full}`,
+      }));
+      this.champs.set(list.sort((a, b) => a.name.localeCompare(b.name, locale.slice(0, 2))));
+      this.champsError.set(false);
+    } catch {
+      this.champsError.set(true);
+    }
+  }
+
+  champ(id: number | undefined) {
+    return id === undefined ? undefined : this.byId().get(id);
+  }
+
+  selectTab(tab: "pool" | "options") {
+    this.tab.set(tab);
+    this.cancel();
+  }
+
+  selectRole(role: string) {
+    this.role.set(role);
+    this.cancel();
+  }
+
+  open() {
+    this.query.set("");
+    this.picking.set(true);
+    this.search()?.nativeElement.focus();
+  }
+
+  cancel() {
+    this.query.set("");
+    this.picking.set(false);
+  }
+
+  choose(c: Champ | undefined) {
+    if (!c || this.list().includes(c.id)) return;
+    this.setList([...this.list(), c.id]);
+    this.query.set("");
+    // Con la línea llena se cierra el buscador; si no, queda abierto para seguir agregando.
+    if (this.list().length >= POOL_MAX) this.picking.set(false);
+    else this.search()?.nativeElement.focus();
+  }
+
+  remove(i: number) {
+    this.setList(this.list().filter((_, j) => j !== i));
+  }
+
+  private setList(list: number[]) {
+    this.set({ pool: { ...this.cfg().pool, [this.role()]: list.slice(0, POOL_MAX) } });
   }
 
   async toggleMove() {

@@ -44,3 +44,6 @@ export interface Builds {
   patch: string;
   champs: Record<string, Record<string, RoleBuild>>;
 }
+
+/** Rol de Match-V5 → campeón → rival de línea → [partidas, victorias]. */
+export type Matchups = Record<string, Record<string, Record<string, [number, number]>>>;
