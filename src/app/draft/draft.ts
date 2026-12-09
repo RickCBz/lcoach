@@ -52,6 +52,19 @@ export interface Draft {
   options: Suggestion[];
 }
 
+/**
+ * Qué pesa más al elegir (Opciones): equilibrado, hacer counter, sinergia con tu equipo,
+ * o tu principal salvo que el rival lo contrarreste.
+ */
+export type Priority = "balanced" | "counter" | "synergy" | "comfort";
+/** Multiplicadores: ganarle al rival, que el rival te gane, sinergia y equilibrio de daño. */
+const WEIGHTS: Record<Priority, { beats: number; beaten: number; team: number }> = {
+  balanced: { beats: 1, beaten: 1, team: 1 },
+  counter: { beats: 2, beaten: 2, team: 0.25 },
+  synergy: { beats: 0.5, beaten: 0.5, team: 3 },
+  comfort: { beats: 0, beaten: 1, team: 0.5 },
+};
+
 /** Rol del cliente → rol de Match-V5 (el de builds.json y matchups.json). */
 const ROLES: Record<string, string> = { top: "TOP", jungle: "JUNGLE", middle: "MIDDLE", bottom: "BOTTOM", utility: "UTILITY" };
 /** Peso de un rival sin datos de dónde juega. */
@@ -99,7 +112,15 @@ function damage(builds: Builds | undefined, cat: Catalog, champ: string): "ad" |
   return ad > ap ? "ad" : ap > ad ? "ap" : null;
 }
 
-export function recommend(data: SelectData, pool: Record<string, number[]>, cat: Catalog, builds?: Builds, matchups?: Matchups): Draft | null {
+export function recommend(
+  data: SelectData,
+  pool: Record<string, number[]>,
+  cat: Catalog,
+  builds?: Builds,
+  matchups?: Matchups,
+  priority: Priority = "balanced",
+): Draft | null {
+  const k = WEIGHTS[priority] ?? WEIGHTS.balanced;
   const s = data.session;
   const mine = s.actions.flat().filter((a) => a.actorCellId === s.localPlayerCellId);
   if (mine.some((a) => a.type === "pick" && a.completed)) return null;
@@ -135,7 +156,7 @@ export function recommend(data: SelectData, pool: Record<string, number[]>, cat:
         let threat = 0;
         let worst: { c: DdChamp; v: number; text: Text | null } | null = null;
         top.forEach((c, i) => {
-          const text = COUNTERS[c.id]?.find((k) => k.by === x.id)?.why ?? null;
+          const text = COUNTERS[c.id]?.find((t) => t.by === x.id)?.why ?? null;
           const v = (1 - i / MAX) * ((text ? 1 : 0) + Math.max(0, vs(matchups, R, x.id, c.id)?.value ?? 0));
           threat += v;
           if (v > 0 && (!worst || v > worst.v)) worst = { c, v, text };
@@ -177,18 +198,18 @@ export function recommend(data: SelectData, pool: Record<string, number[]>, cat:
       const parts: { v: number; why: Why }[] = [];
       for (const e of enemies) {
         const w = weight(e);
-        const wins = COUNTERS[e.id]?.find((k) => k.by === c.id);
-        if (wins) parts.push({ v: w, why: { kind: "counter", enemy: e.name, text: wins.why } });
-        if (COUNTERS[c.id]?.some((k) => k.by === e.id)) parts.push({ v: -w, why: { kind: "main" } });
+        const wins = COUNTERS[e.id]?.find((t) => t.by === c.id);
+        if (wins) parts.push({ v: k.beats * w, why: { kind: "counter", enemy: e.name, text: wins.why } });
+        if (COUNTERS[c.id]?.some((x) => x.by === e.id)) parts.push({ v: -k.beaten * w, why: { kind: "main" } });
         const st = vs(matchups, R, c.id, e.id);
-        if (st) parts.push({ v: w * st.value, why: { kind: "stats", enemy: e.name, winrate: st.winrate, games: st.games } });
+        if (st) parts.push({ v: (st.value > 0 ? k.beats : k.beaten) * w * st.value, why: { kind: "stats", enemy: e.name, winrate: st.winrate, games: st.games } });
       }
       for (const a of lockedAllies) {
         const syn = SYNERGIES.find((x) => (x.a === c.id && x.b === a.id) || (x.b === c.id && x.a === a.id));
-        if (syn) parts.push({ v: 0.5, why: { kind: "synergy", ally: a.name, text: syn.why } });
+        if (syn) parts.push({ v: k.team * 0.5, why: { kind: "synergy", ally: a.name, text: syn.why } });
       }
       const mineType = damage(builds, cat, c.id);
-      if (lean && mineType && mineType !== lean) parts.push({ v: 0.3, why: { kind: "balance", need: mineType } });
+      if (lean && mineType && mineType !== lean) parts.push({ v: k.team * 0.3, why: { kind: "balance", need: mineType } });
       const score = parts.reduce((t, p) => t + p.v, 0) + 0.05 * (1 - i / 10);
       const best = parts.filter((p) => p.v > 0).sort((a, b) => b.v - a.v)[0];
       return { c, score, why: best?.why ?? (i === 0 ? ({ kind: "main" } as Why) : null) };

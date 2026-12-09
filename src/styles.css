@@ -479,6 +479,9 @@ app-home {
   color: var(--muted);
   text-align: center;
 }
+.priority-hint {
+  margin: -4px 0 0 calc(9.5em + 10px);
+}
 /* Interruptor de «Enviar a Listo» */
 .switch {
   display: flex;

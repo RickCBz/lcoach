@@ -3,7 +3,7 @@ import type { Catalog } from "../coach/coach";
 import type { Builds, Matchups, RoleBuild } from "../coach/items";
 import champs from "../coach/fixtures/champion.json";
 import items from "../coach/fixtures/item.json";
-import { recommend, type Session } from "./draft";
+import { recommend, type Priority, type Session } from "./draft";
 
 const cat = { version: "16.24.1", items: items.data, champs: champs.data } as unknown as Catalog;
 const key = (id: string) => Number((champs.data as Record<string, { key: string }>)[id].key);
@@ -141,5 +141,41 @@ describe("recommend: ban", () => {
     const d = run({ banning: true }, pool(["Locke"]), builds)!;
     expect(d.options.map((o) => o.name)).toEqual(["Ahri", "Syndra", "Zed"]);
     expect(d.options[0].why).toEqual({ kind: "popular" });
+  });
+});
+
+describe("recommend: prioridad", () => {
+  // Veigar juega siempre mid: pesa 1 como rival de línea.
+  const builds: Builds = { patch: "16.24", champs: { Veigar: { ALL: rb(50), MIDDLE: rb(50) } } };
+  const first = (s: Setup, p: Record<string, number[]>, priority: Priority) =>
+    recommend({ session: session(s), pickable: null }, p, cat, builds, undefined, priority)!.options[0];
+
+  it("counter contra sinergia: Katarina contrarresta a Veigar, Yasuo combina con Malphite", () => {
+    const s = { enemies: ["Veigar"], allies: ["Malphite"] };
+    const p = pool(["Yasuo", "Katarina"]);
+    expect(first(s, p, "balanced").name).toBe("Katarina");
+    expect(first(s, p, "counter").name).toBe("Katarina");
+    expect(first(s, p, "synergy")).toMatchObject({ name: "Yasuo", why: { kind: "synergy", ally: "Malphite" } });
+  });
+
+  it("counter gana aunque haya sinergia pareja", () => {
+    // Sin estadísticas de Veigar pesa 0.2: en equilibrado manda la sinergia, en counter no.
+    const s = { enemies: ["Veigar"], allies: ["Malphite"] };
+    const p = pool(["Yasuo", "Katarina"]);
+    const noStats = (priority: Priority) => recommend({ session: session(s), pickable: null }, p, cat, undefined, undefined, priority)!.options[0].name;
+    expect(noStats("balanced")).toBe("Yasuo");
+    expect(noStats("counter")).toBe("Katarina");
+  });
+
+  it("tu principal: no busca counters, pero lo cambia si el rival lo contrarresta", () => {
+    expect(first({ enemies: ["Veigar"] }, pool(["Ahri", "Katarina"]), "comfort")).toMatchObject({ name: "Ahri", why: { kind: "main" } });
+    // Galio contrarresta a Ahri.
+    expect(first({ enemies: ["Galio"] }, pool(["Ahri", "Zed"]), "comfort").name).toBe("Zed");
+  });
+
+  it("los bans no dependen de la prioridad", () => {
+    const names = (priority: Priority) =>
+      recommend({ session: session({ banning: true }), pickable: null }, pool(["Katarina"]), cat, undefined, undefined, priority)!.options.map((o) => o.name);
+    expect(names("synergy")).toEqual(names("balanced"));
   });
 });
