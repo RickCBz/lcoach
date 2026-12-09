@@ -153,5 +153,28 @@
 
 <footer class="credits">
   <span>© {{ year }} RickCB</span>
-  <span>v{{ version() }}</span>
+  @let u = update();
+  <span class="ver">
+    <span>v{{ version() }}</span>
+    @switch (u.state) {
+      @case ("available") {
+        <button class="update" (click)="installUpdate()">{{ t().updateTo(u.version ?? "") }}</button>
+      }
+      @case ("downloading") {
+        <span role="status">{{ t().updating }}{{ u.progress === undefined ? "…" : " " + u.progress + " %" }}</span>
+      }
+      @case ("checking") {
+        <span role="status">{{ t().checking }}</span>
+      }
+      @case ("latest") {
+        <span>{{ t().latest }}</span>
+      }
+      @case ("error") {
+        <button class="link" (click)="checkUpdate(true)">{{ t().checkFailed }}</button>
+      }
+      @default {
+        <button class="link" (click)="checkUpdate(true)">{{ t().checkUpdate }}</button>
+      }
+    }
+  </span>
 </footer>

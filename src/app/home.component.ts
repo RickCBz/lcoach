@@ -3,11 +3,18 @@ import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { check, Update } from "@tauri-apps/plugin-updater";
 import { Config, getConfig, saveConfig } from "./config";
 import { loadCatalog } from "./ddragon";
 import { DDRAGON } from "./coach/coach";
 import type { Priority } from "./draft/draft";
 import { LANGS, TEXTS } from "./i18n";
+
+interface UpdateState {
+  state: "idle" | "checking" | "latest" | "available" | "downloading" | "error";
+  version?: string;
+  progress?: number;
+}
 
 /** Enlace de donación (Ko-fi), el mismo de Listo. */
 const DONATE_URL = "https://ko-fi.com/rickcb";
@@ -38,6 +45,8 @@ export class HomeComponent implements OnInit, OnDestroy {
   readonly slots = Array.from({ length: POOL_MAX }, (_, i) => i);
   inGame = signal(false);
   version = signal("");
+  update = signal<UpdateState>({ state: "idle" });
+  private pending?: Update;
   cfg = signal<Config>({ lang: "es", opacity: 1, panel: null, pool: {}, share_listo: true, priority: "balanced" });
   moving = signal(false);
   tab = signal<"pool" | "options">("pool");
@@ -71,6 +80,38 @@ export class HomeComponent implements OnInit, OnDestroy {
     this.inGame.set(await invoke<boolean>("in_game"));
     this.unlisten = await listen<boolean>("in_game", (e) => this.inGame.set(e.payload));
     getVersion().then((v) => this.version.set(v));
+    this.checkUpdate(false);
+  }
+
+  /** Al abrir la ventana se busca en silencio; un fallo solo se muestra si lo pidió el usuario. */
+  async checkUpdate(manual: boolean) {
+    this.update.set({ state: "checking" });
+    try {
+      this.pending = (await check()) ?? undefined;
+      this.update.set(this.pending ? { state: "available", version: this.pending.version } : { state: "latest" });
+    } catch {
+      this.update.set({ state: manual ? "error" : "idle" });
+    }
+  }
+
+  /** Descarga e instala; en Windows el instalador cierra la app para reemplazarla. */
+  async installUpdate() {
+    const u = this.pending;
+    if (!u) return;
+    let total = 0;
+    let done = 0;
+    this.update.set({ state: "downloading", version: u.version });
+    try {
+      await u.downloadAndInstall((e) => {
+        if (e.event === "Started") total = e.data.contentLength ?? 0;
+        if (e.event === "Progress" && total) {
+          done += e.data.chunkLength;
+          this.update.set({ state: "downloading", version: u.version, progress: Math.round((done * 100) / total) });
+        }
+      });
+    } catch {
+      this.update.set({ state: "error" });
+    }
   }
 
   ngOnDestroy() {
