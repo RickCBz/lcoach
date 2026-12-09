@@ -1,5 +1,5 @@
 // Funciones puras del script de estadísticas: de una partida de Match-V5 a lo que compró cada jugador.
-import type { BuildOption, Builds, DdItem, RoleBuild } from "../src/app/coach/items.ts";
+import type { BuildOption, Builds, DdItem, Matchups, RoleBuild } from "../src/app/coach/items.ts";
 import { isCompleted, isTier2Boots } from "../src/app/coach/items.ts";
 
 export interface Picks {
@@ -10,6 +10,8 @@ export interface Picks {
   first: number | null;
   boots: number | null;
   items: number[];
+  /** Rival de línea: mismo rol en el otro equipo. */
+  vs: string | null;
 }
 
 /** El inicio son las compras hasta el segundo 90. */
@@ -28,6 +30,8 @@ export function picksFromMatch(match: any, timeline: any, items: Record<string, 
         if (i >= 0) list.splice(i, 1);
       }
     }
+  const rival = (p: any) =>
+    p.teamPosition ? (match.info.participants.find((o: any) => o.teamPosition === p.teamPosition && o.teamId !== p.teamId)?.championName ?? null) : null;
   return match.info.participants.map((p: any) => {
     const list = bought.get(p.participantId) ?? [];
     const done = list.filter((b) => isCompleted(String(b.id), items[String(b.id)])).map((b) => b.id);
@@ -42,6 +46,7 @@ export function picksFromMatch(match: any, timeline: any, items: Record<string, 
       first: done[0] ?? null,
       boots: list.find((b) => isTier2Boots(items[String(b.id)]))?.id ?? null,
       items: [...new Set(done)],
+      vs: rival(p),
     };
   });
 }
@@ -80,4 +85,23 @@ export function aggregate(picks: Picks[], patch: string, minGames = 20, n = 3): 
     (champs[champ] ??= {})[r] = role(list, n);
   }
   return { patch, champs };
+}
+
+export function matchups(picks: Picks[]): Matchups {
+  const m: Matchups = {};
+  for (const p of picks) {
+    if (!p.role || !p.vs) continue;
+    const g = (((m[p.role] ??= {})[p.champ] ??= {})[p.vs] ??= [0, 0]);
+    g[0]++;
+    if (p.win) g[1]++;
+  }
+  return m;
+}
+
+/** Los enfrentamientos cambian poco entre parches: se juntan los últimos `keep` para tener más partidas. */
+export function keepPatches(file: { patches: Record<string, Matchups> }, patch: string, m: Matchups, keep = 3) {
+  const num = (v: string) => v.split(".").map(Number);
+  const newer = (a: string, b: string) => num(b)[0] - num(a)[0] || num(b)[1] - num(a)[1];
+  const all = { ...file.patches, [patch]: m };
+  return { patches: Object.fromEntries(Object.keys(all).sort(newer).slice(0, keep).map((v) => [v, all[v]])) };
 }

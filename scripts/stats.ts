@@ -2,7 +2,7 @@
 // Uso, una vez por parche: definir RIOT_API_KEY (clave de developer.riotgames.com) y correr `npm run stats`.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { DdItem } from "../src/app/coach/items.ts";
-import { aggregate, picksFromMatch, type Picks } from "./builds.ts";
+import { aggregate, keepPatches, matchups, picksFromMatch, type Picks } from "./builds.ts";
 
 const KEY = process.env["RIOT_API_KEY"];
 if (!KEY) {
@@ -15,6 +15,7 @@ const GAP_MS = 1250; // la clave de desarrollador permite 100 pedidos cada 2 min
 // Cada ruta regional tiene su propio límite: más rutas, más partidas por minuto.
 const PLATFORMS: Record<string, string> = { kr: "asia", euw1: "europe", na1: "americas", la1: "americas", oc1: "sea", vn2: "sea" };
 const OUT = new URL("../src/assets/builds.json", import.meta.url);
+const VS = new URL("../src/assets/matchups.json", import.meta.url);
 // Avance de la corrida, para retomarla si se corta: junta partidas por una hora o más.
 const CACHE = new URL("../node_modules/.cache/lcoach-stats.json", import.meta.url);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -117,6 +118,8 @@ try {
   if (!games) process.exit(1);
 }
 save();
+const old = existsSync(VS) ? JSON.parse(readFileSync(VS, "utf8")) : { patches: {} };
+writeFileSync(VS, JSON.stringify(keepPatches(old, patch, matchups(picks))));
 const b = aggregate(picks, patch);
 const roles = Object.values(b.champs).reduce((n, r) => n + Object.keys(r).length - 1, 0);
 console.log(`Listo: ${games} partidas, ${Object.keys(b.champs).length} campeones con datos y ${roles} campeón-rol sobre el mínimo.`);
