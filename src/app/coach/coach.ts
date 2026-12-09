@@ -1,19 +1,10 @@
+import { DdItem, isBoots, isCompleted, isTier2Boots } from "./items";
 import { CONQUEROR, Effect, GROUPS, HEALERS, LETHAL_TEMPO, RULES } from "./rules";
+
+export type { DdItem } from "./items";
 
 // --- Datos de entrada: Data Dragon y la API del juego (solo los campos que se usan) ---
 
-export interface DdItem {
-  name: string;
-  image: { full: string };
-  gold: { total: number; purchasable: boolean };
-  tags: string[];
-  maps: Record<string, boolean>;
-  stats: Record<string, number>;
-  from?: string[];
-  into?: string[];
-  requiredChampion?: string;
-  requiredAlly?: string;
-}
 export interface DdChamp {
   id: string;
   name: string;
@@ -242,17 +233,14 @@ function counters(id: string, item: DdItem, covered: Set<Effect>) {
   return { stats, special };
 }
 
-const isBoots = (item: DdItem | undefined) => !!item?.tags.includes("Boots");
-
 function candidates(cat: Catalog, owned: Set<string>) {
   const hasBoots = [...owned].some((id) => isBoots(cat.items[id]) && id !== "1001");
   const blocked = new Set(GROUPS.filter((g) => g.some((id) => owned.has(String(id)))).flat().map(String));
   return Object.entries(cat.items).filter(([id, it]) => {
-    if (owned.has(id) || blocked.has(id) || Number(id) >= 10000 || !it.maps["11"] || !it.gold.purchasable) return false;
-    if (it.requiredChampion || it.requiredAlly || it.tags.includes("Consumable") || it.tags.includes("Trinket")) return false;
-    // Botas: solo las de nivel 2 (se hacen de las botas básicas) y si aún no tengo unas.
-    if (isBoots(it)) return !hasBoots && !!it.from?.includes("1001");
-    return !it.into?.length && it.gold.total >= 2000;
+    if (owned.has(id) || blocked.has(id)) return false;
+    // Botas: solo las de nivel 2 y si aún no tengo unas.
+    if (isTier2Boots(it)) return !hasBoots && !!it.maps["11"] && it.gold.purchasable && Number(id) < 10000;
+    return isCompleted(id, it);
   });
 }
 

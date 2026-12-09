@@ -8,7 +8,8 @@
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
     "test": "vitest run",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "stats": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/stats.ts"
   },
   "private": true,
   "dependencies": {

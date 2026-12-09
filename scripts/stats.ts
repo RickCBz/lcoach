@@ -1,0 +1,99 @@
+// Estadísticas de builds del parche actual con la API oficial de Riot (Match-V5).
+// Uso, una vez por parche: definir RIOT_API_KEY (clave de developer.riotgames.com) y correr `npm run stats`.
+import { writeFileSync } from "node:fs";
+import type { DdItem } from "../src/app/coach/items.ts";
+import { aggregate, picksFromMatch, type Picks } from "./builds.ts";
+
+const KEY = process.env["RIOT_API_KEY"];
+if (!KEY) {
+  console.error("Falta RIOT_API_KEY (clave de desarrollador de developer.riotgames.com)");
+  process.exit(1);
+}
+
+const TARGET = 1500;
+const GAP_MS = 1250; // la clave de desarrollador permite 100 pedidos cada 2 minutos por host
+const PLATFORMS: Record<string, string> = { kr: "asia", euw1: "europe", na1: "americas", la1: "americas" };
+const OUT = new URL("../src/assets/builds.json", import.meta.url);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+class KeyError extends Error {}
+
+async function request(host: string, path: string): Promise<any> {
+  for (let tries = 0; tries < 6; tries++) {
+    const r = await fetch(`https://${host}${path}`, { headers: { "X-Riot-Token": KEY! } });
+    if (r.status === 401 || r.status === 403) throw new KeyError("La clave no es válida o ya venció (dura 24 horas).");
+    if (r.status === 429) {
+      await sleep((Number(r.headers.get("retry-after")) || 10) * 1000);
+      continue;
+    }
+    if (r.status >= 500) {
+      await sleep(5000);
+      continue;
+    }
+    if (!r.ok) return null; // 404 de una partida borrada, por ejemplo: se salta
+    return r.json();
+  }
+  return null;
+}
+
+// Una cola por host para respetar el límite de cada uno; los hosts corren en paralelo.
+const queues = new Map<string, Promise<unknown>>();
+function get(host: string, path: string): Promise<any> {
+  const run = (queues.get(host) ?? Promise.resolve()).then(() => request(host, path));
+  queues.set(host, run.then(() => sleep(GAP_MS), () => sleep(GAP_MS)));
+  return run;
+}
+
+const dd = "https://ddragon.leagueoflegends.com";
+const version: string = (await (await fetch(`${dd}/api/versions.json`)).json())[0];
+const patch = version.split(".").slice(0, 2).join(".");
+const items: Record<string, DdItem> = (await (await fetch(`${dd}/cdn/${version}/data/en_US/item.json`)).json()).data;
+console.log(`Parche ${patch}: juntando hasta ${TARGET} partidas de Challenger y Grandmaster…`);
+
+const picks: Picks[] = [];
+const seen = new Set<string>();
+let games = 0;
+const save = () => writeFileSync(OUT, JSON.stringify(aggregate(picks, patch)));
+
+async function region(route: string, platforms: string[]) {
+  const puuids: string[] = [];
+  for (const pl of platforms)
+    for (const tier of ["challengerleagues", "grandmasterleagues"]) {
+      const league = await get(`${pl}.api.riotgames.com`, `/lol/league/v4/${tier}/by-queue/RANKED_SOLO_5x5`);
+      puuids.push(...(league?.entries ?? []).map((e: any) => e.puuid).filter(Boolean));
+    }
+  const host = `${route}.api.riotgames.com`;
+  for (const puuid of puuids) {
+    if (games >= TARGET) return;
+    const ids: string[] = (await get(host, `/lol/match/v5/matches/by-puuid/${puuid}/ids?queue=420&count=20`)) ?? [];
+    for (const id of ids) {
+      if (games >= TARGET) return;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const match = await get(host, `/lol/match/v5/matches/${id}`);
+      // Solo el parche actual y sin rendiciones tempranas (las builds quedan a medias).
+      if (!match?.info.gameVersion?.startsWith(patch + ".") || match.info.gameDuration < 900) continue;
+      const timeline = await get(host, `/lol/match/v5/matches/${id}/timeline`);
+      if (!timeline) continue;
+      picks.push(...picksFromMatch(match, timeline, items));
+      if (++games % 50 === 0) {
+        console.log(`${games} partidas`);
+        save();
+      }
+    }
+  }
+}
+
+const routes = new Map<string, string[]>();
+for (const [pl, route] of Object.entries(PLATFORMS)) routes.set(route, [...(routes.get(route) ?? []), pl]);
+try {
+  await Promise.all([...routes].map(([route, pls]) => region(route, pls)));
+} catch (e) {
+  if (!(e instanceof KeyError)) throw e;
+  console.error(e.message);
+  if (!games) process.exit(1);
+}
+save();
+const b = aggregate(picks, patch);
+const roles = Object.values(b.champs).reduce((n, r) => n + Object.keys(r).length - 1, 0);
+console.log(`Listo: ${games} partidas, ${Object.keys(b.champs).length} campeones con datos y ${roles} campeón-rol sobre el mínimo.`);
