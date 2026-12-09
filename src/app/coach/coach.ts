@@ -277,17 +277,21 @@ export function advise(game: LiveGame, cat: Catalog): Advice | null {
   const enemies = game.allPlayers.filter((p) => p.team !== me.team);
   if (!enemies.length) return null;
 
-  // Amenaza del equipo enemigo: cada perfil pesa según qué tan fuerte va ese jugador.
+  // Amenaza del equipo enemigo: cada perfil pesa según qué tan fuerte va ese jugador comparado conmigo.
+  // Si todos van parejos conmigo suma 1; si van detrás, las amenazas bajan y no se sugiere nada.
   const powers = enemies.map((p) => power(p, cat));
-  const total = powers.reduce((a, b) => a + b, 0);
-  const avg = total / enemies.length;
+  const mine = power(me, cat);
   const profiles = enemies.map((p, i) => {
     const pr = profile(p, champOf(p), cat);
     // Solo cuenta como «frágil para matar» el que va fedeado.
-    pr.squishy *= clamp(powers[i] / avg - 1);
+    pr.squishy *= clamp(powers[i] / mine - 1);
+    // Un combo solo es peligro si va por delante de mí: pleno desde un 25 % más de poder.
+    const ahead = clamp((powers[i] / mine - 1) * 4);
+    pr.physicalBurst *= ahead;
+    pr.magicBurst *= ahead;
     return pr;
   });
-  const weights = powers.map((pw) => pw / total);
+  const weights = powers.map((pw) => pw / (5 * mine));
   const team = zero();
   profiles.forEach((pr, i) => THREATS.forEach((t) => (team[t] += weights[i] * pr[t])));
 

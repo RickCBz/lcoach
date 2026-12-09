@@ -3,6 +3,7 @@ import { advise, Catalog, LiveGame, LivePlayer } from "./coach";
 import { CONQUEROR, RULES } from "./rules";
 import champs from "./fixtures/champion.json";
 import items from "./fixtures/item.json";
+import belveth22 from "./fixtures/belveth-min22.json";
 
 const cat = { version: "16.24.1", items: items.data, champs: champs.data } as unknown as Catalog;
 
@@ -55,6 +56,17 @@ describe("advise", () => {
     const heart = advise(game({ champ: "Malphite", items: [1001, 3068] }, allies, [jinx, ...quiet]), cat)!.tips.find((t) => t.id === "3110");
     // El motivo es lo que hace especial al ítem, no su armadura.
     expect(heart?.reason).toBe("Jinx (8/1/2) pega con velocidad de ataque");
+  });
+
+  it("partida real: yo 10/4 con Bel'Veth y nadie me supera, no pide Ángel Guardián", () => {
+    expect(tipIds(belveth22 as unknown as LiveGame)).not.toContain("3026");
+  });
+
+  it("enemigos muy por detrás de mí: ningún ítem defensivo", () => {
+    const behind = quiet.map((s) => ({ ...s, k: 0, d: 6 }));
+    const me = { champ: "Darius", items: [3071, 3053, 6333, 3047], k: 12, d: 1, a: 4 };
+    const ids = tipIds(game(me, allies, [{ champ: "Zed", items: [3142], k: 1, d: 5, a: 0 }, ...behind]));
+    expect(ids.filter((id) => ["3026", "3156", "3053", "3814", "3157", "3102"].includes(id))).toEqual([]);
   });
 
   it("campeón sin maná: nunca ítems con maná (Bel'Veth contra Varus de velocidad de ataque)", () => {
