@@ -23,7 +23,7 @@ const GOLD: [u8; 3] = [255, 200, 87];
 const PANEL: (f64, f64) = (300.0, 240.0);
 const MARGIN: f64 = 16.0;
 /// Ventana «Abrir».
-const HOME: (f64, f64) = (420.0, 440.0);
+const HOME: (f64, f64) = (420.0, 640.0);
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]

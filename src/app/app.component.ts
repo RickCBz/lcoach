@@ -14,7 +14,7 @@ import { OverlayComponent } from "./overlay.component";
     }`,
 })
 export class AppComponent {
-  readonly overlay = getCurrentWindow().label === "overlay";
+  readonly overlay = ["overlay", "mover"].includes(getCurrentWindow().label);
 
   constructor() {
     document.documentElement.classList.toggle("overlay", this.overlay);

@@ -1,7 +1,7 @@
 @if (advice(); as a) {
   @if (a.start.length || a.tips.length) {
-    <section class="coach" aria-live="polite">
-      <p class="head">{{ t.titles[a.title] }}</p>
+    <section class="coach" aria-live="polite" [class.moving]="moving" [style.opacity]="opacity()" (mousedown)="drag()">
+      <p class="head">{{ moving ? t.home.dragMe : t.titles[a.title] }}</p>
       @for (s of a.start; track $index) {
         <div class="start">
           @for (i of s.items; track $index) {
