@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { advise, Catalog, LiveGame, LivePlayer } from "./coach";
-import { CONQUEROR, RULES } from "./rules";
+import type { Builds, DdItem } from "./items";
+import { CONQUEROR, GROUPS, RULES } from "./rules";
 import champs from "./fixtures/champion.json";
 import items from "./fixtures/item.json";
+import belveth22 from "./fixtures/belveth-min22.json";
 
 const cat = { version: "16.24.1", items: items.data, champs: champs.data } as unknown as Catalog;
 
@@ -47,6 +49,17 @@ const quiet: Spec[] = [
   { champ: "Leona", items: [3068], k: 0, d: 3, a: 3 },
 ];
 
+const healers: Spec[] = [
+  { champ: "Aatrox", items: [6610], k: 5, d: 1, a: 1, keystone: CONQUEROR },
+  { champ: "Vladimir", items: [3152], k: 3, d: 1, a: 2 },
+  { champ: "Warwick", items: [3153], k: 2, d: 2, a: 3, keystone: CONQUEROR },
+  { champ: "Soraka", items: [], k: 0, d: 2, a: 6 },
+  { champ: "Jinx", items: [3031], k: 2, d: 2, a: 2 },
+];
+const ANTIHEAL = Object.keys(RULES).filter((id) => RULES[id].includes("antiHeal"));
+const antiHealIn = (ids: string[]) => ids.filter((id) => ANTIHEAL.includes(id));
+const aatrox: Spec = { champ: "Aatrox", items: [6610, 3047], k: 7, d: 1, a: 1, keystone: CONQUEROR };
+
 describe("advise", () => {
   it("tanque contra un ADC de velocidad de ataque fedeado: Corazón de Hielo, Randuin o Punteras", () => {
     const jinx = { champ: "Jinx", items: [3031, 3006, 3094, 3046], k: 8, d: 1, a: 2 };
@@ -54,7 +67,104 @@ describe("advise", () => {
     expect(ids.some((id) => ["3110", "3143", "3047"].includes(id))).toBe(true);
     const heart = advise(game({ champ: "Malphite", items: [1001, 3068] }, allies, [jinx, ...quiet]), cat)!.tips.find((t) => t.id === "3110");
     // El motivo es lo que hace especial al ítem, no su armadura.
-    expect(heart?.reason).toBe("Jinx (8/1/2) pega con velocidad de ataque");
+    expect(heart?.reason).toEqual({ threat: "attackSpeed", champ: "Jinx", kda: "8/1/2" });
+  });
+
+  it("partida real: yo 10/4 con Bel'Veth y nadie me supera, no pide Ángel Guardián", () => {
+    expect(tipIds(belveth22 as unknown as LiveGame)).not.toContain("3026");
+  });
+
+  it("equipo casi todo físico y por detrás de mí: ningún ítem defensivo", () => {
+    const me = { champ: "Jinx", items: [3031, 3006], k: 6, d: 1, a: 4 };
+    const behind = [
+      { champ: "Darius", items: [3071, 3047] },
+      { champ: "Vi", items: [3071] },
+      { champ: "Talon", items: [3142] },
+      { champ: "Caitlyn", items: [3031] },
+      { champ: "Leona", items: [3068] },
+    ].map((s) => ({ ...s, k: 1, d: 3, a: 1 }));
+    const ids = tipIds(game(me, allies, behind));
+    expect(ids.filter((id) => ["3026", "3156", "3053", "3814", "3157", "3102", "6333", "3143", "3110"].includes(id))).toEqual([]);
+  });
+
+  it("enemigos muy por detrás de mí: ningún ítem defensivo", () => {
+    const behind = quiet.map((s) => ({ ...s, k: 0, d: 6 }));
+    const me = { champ: "Darius", items: [3071, 3053, 6333, 3047], k: 12, d: 1, a: 4 };
+    const ids = tipIds(game(me, allies, [{ champ: "Zed", items: [3142], k: 1, d: 5, a: 0 }, ...behind]));
+    expect(ids.filter((id) => ["3026", "3156", "3053", "3814", "3157", "3102"].includes(id))).toEqual([]);
+  });
+
+  it("campeón sin maná: nunca ítems con maná (Bel'Veth contra Varus de velocidad de ataque)", () => {
+    const varus = { champ: "Varus", items: [3153, 3124, 3006], k: 7, d: 2, a: 3 };
+    const tips = advise(game({ champ: "Belveth", items: [6672] }, allies, [varus, ...quiet]), cat)!.tips;
+    expect(tips.length).toBeGreaterThan(0);
+    for (const t of tips) expect(cat.items[t.id].stats["FlatMPPoolMod"] ?? 0, t.name).toBe(0);
+    // Un tanque con maná sí lo puede usar.
+    expect(tipIds(game({ champ: "Malphite", items: [1001, 3068] }, allies, [varus, ...quiet]))).toContain("3110");
+  });
+
+  it("todos los campeones sin maná (energía, furia, nada…): nunca ítems de maná", () => {
+    const varus = { champ: "Varus", items: [3153, 3124, 3006], k: 7, d: 2, a: 3 };
+    const sinMana = Object.values(cat.champs).filter((c) => !/^man[aá]$/i.test(c.partype));
+    expect(sinMana.length).toBeGreaterThan(15);
+    for (const c of sinMana)
+      for (const t of advise(game({ champ: c.id }, allies, [varus, ...quiet]), cat)!.tips)
+        expect(cat.items[t.id].stats["FlatMPPoolMod"] ?? 0, `${c.id}: ${t.name}`).toBe(0);
+  });
+
+  it("un solo curador y un aliado ya arma cortacuras: no lo sugiere", () => {
+    const me = { champ: "Darius", items: [3071] };
+    // Cota de Espinas puede seguir saliendo por su armadura contra Aatrox fedeado; lo que no debe es salir por la curación.
+    const forHealing = (g: LiveGame) => advise(g, cat)!.tips.filter((t) => t.reason?.threat === "healing").map((t) => t.id);
+    expect(antiHealIn(forHealing(game(me, allies, [aatrox, ...quiet])))).not.toEqual([]);
+    // El Llamado del Verdugo es componente: ya cuenta como «se lo está armando».
+    const conVerdugo = [{ champ: "LeeSin", items: [3123] }, ...allies.slice(1)];
+    expect(forHealing(game(me, conVerdugo, [aatrox, ...quiet]))).toEqual([]);
+  });
+
+  it("varios curadores: lo sugiere aunque un aliado ya lo tenga", () => {
+    const conRecordatorio = [...allies.slice(0, 2), { champ: "Ezreal", items: [3033] }, allies[3]];
+    expect(antiHealIn(tipIds(game({ champ: "Darius", items: [3071] }, conRecordatorio, healers)))).not.toEqual([]);
+  });
+
+  it("ítems que el juego deja tener uno solo: no sugiere otro del mismo grupo", () => {
+    // Con Lord Dominik, Recordatorio Mortal comparte Último Suspiro aunque el enemigo se cure.
+    expect(tipIds(game({ champ: "Jinx", items: [3036, 3031, 3006] }, allies, healers))).not.toContain("3033");
+    const burst = [
+      { champ: "Syndra", items: [3089, 6655], k: 9, d: 1 },
+      { champ: "Leblanc", items: [3089, 6655], k: 8, d: 1 },
+      { champ: "Zed", items: [3142], k: 6, d: 1 },
+      ...quiet.slice(0, 2),
+    ];
+    const ids = tipIds(game({ champ: "Darius", items: [3053, 3071, 3047], k: 3, d: 2 }, allies, burst));
+    expect(ids.filter((id) => ["3156", "6673"].includes(id))).toEqual([]);
+  });
+
+  // Sin estadísticas del campeón, la clase de Data Dragon es lo único que hay.
+  const fed: Spec[] = [
+    { champ: "Jinx", items: [3031, 3006, 3094], k: 8, d: 1, a: 2 },
+    { champ: "Zed", items: [6692, 3142], k: 6, d: 2, a: 3 },
+    { champ: "Syndra", items: [6655, 3020], k: 5, d: 2, a: 4 },
+    { champ: "Aatrox", items: [6692, 3047], k: 4, d: 2, a: 3 },
+    { champ: "Malphite", items: [3068, 3047], k: 1, d: 2, a: 6 },
+  ];
+  const tagged = (ids: string[], tag: string) => ids.filter((id) => (items.data as Record<string, DdItem>)[id].tags.includes(tag));
+
+  it("sin datos, el crítico es solo para tiradores (Darius, Zed y Bel'Veth no; Jinx sí)", () => {
+    for (const champ of ["Darius", "Zed", "Belveth"]) expect(tagged(tipIds(game({ champ, k: 1, d: 3, a: 1 }, allies, fed)), "CriticalStrike")).toEqual([]);
+    expect(tagged(tipIds(game({ champ: "Jinx", k: 1, d: 3, a: 1 }, allies, fed)), "CriticalStrike")).not.toEqual([]);
+  });
+
+  it("luchador con etiqueta de mago, sin datos: ítems de AP (Mordekaiser, Rumble)", () => {
+    for (const champ of ["Mordekaiser", "Rumble"]) {
+      const ids = tipIds(game({ champ, k: 1, d: 3, a: 1 }, allies, fed));
+      expect(tagged(ids, "SpellDamage")).not.toEqual([]);
+      expect(tagged(ids, "CriticalStrike")).toEqual([]);
+    }
+  });
+
+  it("todos los ids de GROUPS existen en el catálogo", () => {
+    for (const id of GROUPS.flat()) expect(cat.items[id], String(id)).toBeDefined();
   });
 
   it("asesino físico fedeado contra mí: protección física, no contra daño mágico", () => {
@@ -72,13 +182,6 @@ describe("advise", () => {
   });
 
   it("enemigos que se curan: anticuración de mi clase", () => {
-    const healers: Spec[] = [
-      { champ: "Aatrox", items: [6610], k: 5, d: 1, a: 1, keystone: CONQUEROR },
-      { champ: "Vladimir", items: [3152], k: 3, d: 1, a: 2 },
-      { champ: "Warwick", items: [3153], k: 2, d: 2, a: 3, keystone: CONQUEROR },
-      { champ: "Soraka", items: [], k: 0, d: 2, a: 6 },
-      { champ: "Jinx", items: [3031], k: 2, d: 2, a: 2 },
-    ];
     expect(tipIds(game({ champ: "Darius", items: [3071] }, allies, healers))).toContain("6609");
     expect(tipIds(game({ champ: "Lux", items: [6655] }, allies, healers))).toContain("3165");
     expect(tipIds(game({ champ: "Jinx", items: [3031] }, allies, healers))).toContain("3033");
@@ -110,7 +213,7 @@ describe("advise", () => {
   it("con oro suficiente para un componente lo dice", () => {
     const jinx = { champ: "Jinx", items: [3031, 3006, 3094, 3046], k: 8, d: 1, a: 2 };
     const a = advise(game({ champ: "Malphite", items: [3047, 3068] }, allies, [jinx, ...quiet], 1100), cat)!;
-    expect(a.gold).toMatch(/^Con tu oro \(1100\): .+ → /);
+    expect(a.gold).toMatchObject({ kind: "next", gold: 1100 });
   });
 
   it("sin jugador activo o fuera de la Grieta no aconseja", () => {
@@ -125,5 +228,73 @@ describe("advise", () => {
       expect(it, `ítem ${id}`).toBeDefined();
       expect(it.maps["11"] && it.gold.purchasable, `ítem ${id} (${it.name})`).toBe(true);
     }
+  });
+});
+
+describe("fases con estadísticas", () => {
+  const opt = (items: number[], games: number) => ({ items, games, wins: games / 2 });
+  const builds = {
+    patch: "16.24",
+    champs: {
+      Belveth: {
+        JUNGLE: { games: 100, start: [opt([1101, 2003], 80)], first: [opt([6672], 45), opt([3153], 30)], boots: [opt([3047], 50)], items: [] },
+        ALL: { games: 120, start: [opt([1101, 2003], 90)], first: [opt([6672], 50)], boots: [], items: [opt([6672], 60), opt([3153], 50)] },
+      },
+      Lux: { ALL: { games: 25, start: [opt([1056, 2003], 20)], first: [opt([6655], 15)], boots: [], items: [opt([6655], 20)] } },
+      Darius: {
+        ALL: { games: 100, start: [], first: [], boots: [], items: [3071, 3053, 6333, 3156, 3742, 3065, 6610].map((i) => opt([i], 40)) },
+      },
+    },
+  } as unknown as Builds;
+  const at = (g: LiveGame, t: number, pos = "JUNGLE"): LiveGame => ({
+    ...g,
+    gameData: { mapNumber: 11, gameTime: t },
+    allPlayers: g.allPlayers.map((p, i) => (i === 0 ? { ...p, position: pos } : p)),
+  });
+
+  it("minuto 0: inicio de mi campeón en mi rol", () => {
+    const a = advise(at(game({ champ: "Belveth" }, allies, quiet), 30), cat, builds)!;
+    expect(a.title).toBe("start");
+    expect(a.start[0].items.map((i) => i.id)).toEqual(["1101", "2003"]);
+    expect(a.start[0].share).toBeCloseTo(0.8);
+    expect(a.gold).toBeNull();
+  });
+
+  it("sin ítem completo: primer ítem por popularidad, con su %", () => {
+    const a = advise(at(game({ champ: "Belveth", items: [1101] }, allies, quiet), 600), cat, builds)!;
+    expect(a.title).toBe("first");
+    expect(a.tips.map((t) => [t.id, t.share])).toEqual([["6672", 0.45], ["3153", 0.3]]);
+  });
+
+  it("con un ítem completo: consejos situacionales", () => {
+    expect(advise(at(game({ champ: "Belveth", items: [6672] }, allies, quiet), 900), cat, builds)!.title).toBe("counter");
+  });
+
+  it("sin rol (personalizada): usa ALL", () => {
+    const a = advise(at(game({ champ: "Lux" }, allies, quiet), 30, ""), cat, builds)!;
+    expect(a.start[0].items[0].id).toBe("1056");
+  });
+
+  it("campeón sin datos: salta a situacional sin fallar", () => {
+    expect(advise(at(game({ champ: "Malphite" }, allies, quiet), 30), cat, builds)!.title).toBe("counter");
+  });
+
+  it("con datos del campeón: las botas se siguen sugiriendo (las estadísticas solo cuentan ítems completos)", () => {
+    const jinx = { champ: "Jinx", items: [3031, 3006, 3094, 3046], k: 8, d: 1, a: 2 };
+    const g = at(game({ champ: "Darius", items: [3071, 1001], k: 1, d: 2 }, allies, [jinx, ...quiet]), 900, "TOP");
+    expect(advise(g, cat, builds)!.tips.map((t) => t.id)).toContain("3047");
+  });
+
+  it("con datos del campeón: nunca sugiere ítems que no arma (Darius y el crítico)", () => {
+    const burst = [
+      { champ: "Syndra", items: [3089, 6655], k: 9, d: 1 },
+      { champ: "Leblanc", items: [3089, 6655], k: 8, d: 1 },
+      { champ: "Zed", items: [3142], k: 6, d: 1 },
+      ...quiet.slice(0, 2),
+    ];
+    const g = at(game({ champ: "Darius", items: [3071, 3047], k: 3, d: 2 }, allies, burst), 900, "TOP");
+    const ids = advise(g, cat, builds)!.tips.map((t) => t.id);
+    expect(ids.length).toBeGreaterThan(0);
+    expect(ids.every((id) => ["3071", "3053", "6333", "3156", "3742", "3065", "6610", "3047"].includes(id)), ids.join()).toBe(true);
   });
 });

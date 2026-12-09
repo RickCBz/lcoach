@@ -2,6 +2,14 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Ventana Abrir y panel",
-  "windows": ["main", "overlay"],
-  "permissions": ["core:default", "opener:default"]
+  "windows": [
+    "main",
+    "overlay",
+    "mover"
+  ],
+  "permissions": [
+    "core:default",
+    "opener:default",
+    "core:window:allow-start-dragging"
+  ]
 }

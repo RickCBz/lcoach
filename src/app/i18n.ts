@@ -1,0 +1,156 @@
+import type { Gold, Threat } from "./coach/coach";
+
+/** Textos de la app. El español define las claves: los otros idiomas no compilan si les falta alguna. */
+const es = {
+  ddragon: "es_MX",
+  titles: { start: "Inicio", first: "Tu primer ítem", counter: "Considera" },
+  reason: {
+    physical: (w) => `${w} pega con daño físico`,
+    magic: (w) => `${w} pega con daño mágico`,
+    attackSpeed: (w) => `${w} pega con velocidad de ataque`,
+    crit: (w) => `${w} pega con críticos`,
+    healing: (w) => `${w} se cura mucho`,
+    armor: (w) => `${w} acumula armadura`,
+    mr: (w) => `${w} acumula resistencia mágica`,
+    health: (w) => `${w} tiene mucha vida`,
+    physicalBurst: (w) => `${w} te puede matar de un combo`,
+    magicBurst: (w) => `${w} te puede matar de un combo`,
+    squishy: (w) => `${w} es frágil: lo matas más rápido`,
+  } as Record<Threat, (who: string) => string>,
+  gold: (g: Gold) =>
+    g.kind === "ready"
+      ? `Ya te alcanza para ${g.item} (${g.gold} de oro)`
+      : g.kind === "next"
+        ? `Con tu oro (${g.gold}): ${g.part} → ${g.item}`
+        : `Tienes ${g.gold} de ${g.need} de oro para ${g.item}`,
+  share: (n: number) => `${Math.round(n * 100)} %`,
+  noData: "L Coach no pudo bajar los datos de ítems. Revisa tu internet.",
+  home: {
+    waiting: "Esperando partida",
+    inGame: "En partida",
+    donate: "Apoyar",
+    donateTitle: "Apoya el proyecto con una donación",
+    lead: "Durante la partida, L Coach mira lo mismo que ves con <kbd>Tab</kbd> y te sugiere ítems para ganarle a lo que arma el enemigo. Tú decides qué comprar.",
+    tips: (hotkey: string) => [
+      "Al empezar la partida, el panel muestra tu <b>inicio</b>; luego tu <b>primer ítem</b> y, desde ahí, qué <b>considerar</b> según el enemigo.",
+      "Juega con LoL en modo de ventana <b>Sin bordes</b>; en pantalla completa el panel no se ve.",
+      `<kbd>${hotkey}</kbd> muestra u oculta el panel.`,
+      "Puedes cerrar esta ventana: L Coach sigue en la bandeja.",
+    ],
+    settings: "Ajustes",
+    language: "Idioma",
+    opacity: "Opacidad del panel",
+    move: "Mover panel",
+    saveMove: "Guardar posición",
+    moveHint: "Arrastra el panel de ejemplo adonde quieras y guarda.",
+    dragMe: "Arrástrame",
+    legal:
+      "L Coach no está respaldado por Riot Games y no refleja las opiniones de Riot Games ni de nadie involucrado oficialmente en la producción o gestión de sus propiedades. Riot Games y todas sus propiedades asociadas son marcas comerciales o registradas de Riot Games, Inc.",
+  },
+};
+
+export type Texts = typeof es;
+
+const en: Texts = {
+  ddragon: "en_US",
+  titles: { start: "Start", first: "Your first item", counter: "Consider" },
+  reason: {
+    physical: (w) => `${w} deals physical damage`,
+    magic: (w) => `${w} deals magic damage`,
+    attackSpeed: (w) => `${w} hits with attack speed`,
+    crit: (w) => `${w} hits with crits`,
+    healing: (w) => `${w} heals a lot`,
+    armor: (w) => `${w} stacks armor`,
+    mr: (w) => `${w} stacks magic resist`,
+    health: (w) => `${w} has a lot of health`,
+    physicalBurst: (w) => `${w} can kill you in one combo`,
+    magicBurst: (w) => `${w} can kill you in one combo`,
+    squishy: (w) => `${w} is squishy: you kill them faster`,
+  },
+  gold: (g: Gold) =>
+    g.kind === "ready"
+      ? `You can afford ${g.item} (${g.gold} gold)`
+      : g.kind === "next"
+        ? `With your gold (${g.gold}): ${g.part} → ${g.item}`
+        : `You have ${g.gold} of ${g.need} gold for ${g.item}`,
+  share: (n: number) => `${Math.round(n * 100)}%`,
+  noData: "L Coach couldn't download the item data. Check your internet.",
+  home: {
+    waiting: "Waiting for a game",
+    inGame: "In game",
+    donate: "Support",
+    donateTitle: "Support the project with a donation",
+    lead: "During the game, L Coach looks at the same things you see with <kbd>Tab</kbd> and suggests items to beat what the enemy builds. You decide what to buy.",
+    tips: (hotkey: string) => [
+      "When the game starts, the panel shows your <b>starting items</b>, then your <b>first item</b> and, from there, what to <b>consider</b> against the enemy.",
+      "Play LoL in <b>Borderless</b> window mode; in fullscreen the panel isn't visible.",
+      `<kbd>${hotkey}</kbd> shows or hides the panel.`,
+      "You can close this window: L Coach stays in the tray.",
+    ],
+    settings: "Settings",
+    language: "Language",
+    opacity: "Panel opacity",
+    move: "Move panel",
+    saveMove: "Save position",
+    moveHint: "Drag the sample panel wherever you want and save.",
+    dragMe: "Drag me",
+    legal:
+      "L Coach isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.",
+  },
+};
+
+const pt: Texts = {
+  ddragon: "pt_BR",
+  titles: { start: "Início", first: "Seu primeiro item", counter: "Considere" },
+  reason: {
+    physical: (w) => `${w} causa dano físico`,
+    magic: (w) => `${w} causa dano mágico`,
+    attackSpeed: (w) => `${w} bate com velocidade de ataque`,
+    crit: (w) => `${w} bate com críticos`,
+    healing: (w) => `${w} se cura muito`,
+    armor: (w) => `${w} acumula armadura`,
+    mr: (w) => `${w} acumula resistência mágica`,
+    health: (w) => `${w} tem muita vida`,
+    physicalBurst: (w) => `${w} pode te matar num combo`,
+    magicBurst: (w) => `${w} pode te matar num combo`,
+    squishy: (w) => `${w} é frágil: você o mata mais rápido`,
+  },
+  gold: (g: Gold) =>
+    g.kind === "ready"
+      ? `Já dá para ${g.item} (${g.gold} de ouro)`
+      : g.kind === "next"
+        ? `Com seu ouro (${g.gold}): ${g.part} → ${g.item}`
+        : `Você tem ${g.gold} de ${g.need} de ouro para ${g.item}`,
+  share: (n: number) => `${Math.round(n * 100)}%`,
+  noData: "O L Coach não conseguiu baixar os dados dos itens. Verifique sua internet.",
+  home: {
+    waiting: "Aguardando partida",
+    inGame: "Em partida",
+    donate: "Apoiar",
+    donateTitle: "Apoie o projeto com uma doação",
+    lead: "Durante a partida, o L Coach olha o mesmo que você vê com <kbd>Tab</kbd> e sugere itens para vencer o que o inimigo monta. Você decide o que comprar.",
+    tips: (hotkey: string) => [
+      "Ao começar a partida, o painel mostra seus <b>itens iniciais</b>, depois seu <b>primeiro item</b> e, a partir daí, o que <b>considerar</b> contra o inimigo.",
+      "Jogue o LoL no modo de janela <b>Sem bordas</b>; em tela cheia o painel não aparece.",
+      `<kbd>${hotkey}</kbd> mostra ou oculta o painel.`,
+      "Você pode fechar esta janela: o L Coach continua na bandeja.",
+    ],
+    settings: "Configurações",
+    language: "Idioma",
+    opacity: "Opacidade do painel",
+    move: "Mover painel",
+    saveMove: "Salvar posição",
+    moveHint: "Arraste o painel de exemplo para onde quiser e salve.",
+    dragMe: "Arraste-me",
+    legal:
+      "L Coach não é endossado pela Riot Games e não reflete as opiniões da Riot Games nem de ninguém oficialmente envolvido na produção ou gestão das propriedades da Riot Games. Riot Games e todas as propriedades associadas são marcas comerciais ou registradas da Riot Games, Inc.",
+  },
+};
+
+export const TEXTS: Record<string, Texts> = { es, en, pt };
+
+export const LANGS = [
+  { id: "es", name: "Español" },
+  { id: "en", name: "English" },
+  { id: "pt", name: "Português" },
+];

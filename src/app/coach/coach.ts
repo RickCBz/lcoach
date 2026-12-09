@@ -1,22 +1,15 @@
-import { CONQUEROR, Effect, HEALERS, LETHAL_TEMPO, RULES } from "./rules";
+import { Builds, DdItem, isBoots, isCompleted, isTier2Boots, RoleBuild } from "./items";
+import { CONQUEROR, Effect, GROUPS, HEALERS, LETHAL_TEMPO, RULES } from "./rules";
+
+export type { DdItem } from "./items";
 
 // --- Datos de entrada: Data Dragon y la API del juego (solo los campos que se usan) ---
 
-export interface DdItem {
-  name: string;
-  image: { full: string };
-  gold: { total: number; purchasable: boolean };
-  tags: string[];
-  maps: Record<string, boolean>;
-  stats: Record<string, number>;
-  from?: string[];
-  into?: string[];
-  requiredChampion?: string;
-  requiredAlly?: string;
-}
 export interface DdChamp {
   id: string;
   name: string;
+  /** Recurso del campeón, traducido ("Maná", "Energía", "Ninguno"…; vacío en algunos como Bel'Veth). */
+  partype: string;
   tags: string[];
   info: { attack: number; defense: number; magic: number };
 }
@@ -35,23 +28,45 @@ export interface LivePlayer {
   items: { itemID: number }[];
   scores: { kills: number; deaths: number; assists: number };
   runes?: { keystone?: { id: number } };
+  /** TOP, JUNGLE, MIDDLE, BOTTOM, UTILITY; vacío en personalizadas. */
+  position?: string;
 }
 export interface LiveGame {
   activePlayer?: { riotId?: string; summonerName?: string; currentGold: number };
   allPlayers: LivePlayer[];
-  gameData?: { mapNumber: number };
+  gameData?: { mapNumber: number; gameTime?: number };
 }
 
-export interface Tip {
+/** El enemigo que más aporta a la amenaza que contrarresta el ítem. La vista arma la frase. */
+export interface Reason {
+  threat: Threat;
+  champ: string;
+  kda: string;
+}
+export interface ItemRef {
   id: string;
   name: string;
   icon: string;
-  reason: string;
 }
+export interface Tip extends ItemRef {
+  reason?: Reason;
+  /** En «primer ítem»: qué parte de las partidas lo compró primero (0 a 1). */
+  share?: number;
+}
+export interface StartSet {
+  items: ItemRef[];
+  share: number;
+}
+/** Qué hacer con el oro de ahora para el primer consejo. */
+export type Gold =
+  | { kind: "ready"; item: string; gold: number }
+  | { kind: "next"; part: string; item: string; gold: number }
+  | { kind: "short"; item: string; gold: number; need: number };
 export interface Advice {
+  title: "start" | "first" | "counter";
+  start: StartSet[];
   tips: Tip[];
-  /** Qué hacer con el oro de ahora para el primer consejo. */
-  gold: string;
+  gold: Gold | null;
 }
 
 // --- Motor ---
@@ -69,7 +84,7 @@ const THREATS = [
   "magicBurst",
   "squishy",
 ] as const;
-type Threat = (typeof THREATS)[number];
+export type Threat = (typeof THREATS)[number];
 type Profile = Record<Threat, number>;
 type Style = "ad" | "ap" | "tank" | "bruiser";
 
@@ -90,19 +105,6 @@ const EFFECT_THREAT: Record<Exclude<Effect, "antiBurst">, Threat> = {
 /** Peso de cada efecto: el burst pesa más porque matar rápido al carry fedeado decide peleas. */
 const EFFECT_VALUE: Partial<Record<Effect, number>> = { burst: 1.5 };
 
-const REASON: Record<Threat, (who: string) => string> = {
-  physical: (w) => `${w} pega con daño físico`,
-  magic: (w) => `${w} pega con daño mágico`,
-  attackSpeed: (w) => `${w} pega con velocidad de ataque`,
-  crit: (w) => `${w} pega con críticos`,
-  healing: (w) => `${w} se cura mucho`,
-  armor: (w) => `${w} acumula armadura`,
-  mr: (w) => `${w} acumula resistencia mágica`,
-  health: (w) => `${w} tiene mucha vida`,
-  physicalBurst: (w) => `${w} te puede matar de un combo`,
-  magicBurst: (w) => `${w} te puede matar de un combo`,
-  squishy: (w) => `${w} es frágil: lo matas más rápido`,
-};
 
 const clamp = (n: number) => Math.min(1, Math.max(0, n));
 const zero = (): Profile => Object.fromEntries(THREATS.map((t) => [t, 0])) as Profile;
@@ -184,7 +186,7 @@ function myStyle(me: LivePlayer, champ: DdChamp | undefined, cat: Catalog): Styl
   const base: Style =
     tags[0] === "Tank" || (tags[0] === "Support" && tags.includes("Tank"))
       ? "tank"
-      : tags[0] === "Fighter"
+      : tags[0] === "Fighter" && !tags.includes("Mage")
         ? "bruiser"
         : tags[0] === "Mage" || info.magic > info.attack
           ? "ap"
@@ -200,9 +202,11 @@ function myStyle(me: LivePlayer, champ: DdChamp | undefined, cat: Catalog): Styl
 }
 
 /** Qué tanto encaja un ítem con mi forma de jugar (0 = nada). */
-function fit(item: DdItem, style: Style) {
+function fit(item: DdItem, style: Style, usesMana: boolean, crit: boolean) {
   const st = (k: string) => item.stats[k] ?? 0;
   const has = (...t: string[]) => t.some((x) => item.tags.includes(x));
+  if (!usesMana && (st("FlatMPPoolMod") > 0 || has("Mana", "ManaRegen"))) return 0;
+  if (!crit && has("CriticalStrike")) return 0;
   if (has("Boots")) return 1;
   const ad = st("FlatPhysicalDamageMod") > 0 || has("Damage", "CriticalStrike", "AttackSpeed");
   const ap = st("FlatMagicDamageMod") > 0 || has("SpellDamage");
@@ -239,31 +243,44 @@ function counters(id: string, item: DdItem, covered: Set<Effect>) {
   return { stats, special };
 }
 
-const isBoots = (item: DdItem | undefined) => !!item?.tags.includes("Boots");
-
 function candidates(cat: Catalog, owned: Set<string>) {
   const hasBoots = [...owned].some((id) => isBoots(cat.items[id]) && id !== "1001");
+  const blocked = new Set(GROUPS.filter((g) => g.some((id) => owned.has(String(id)))).flat().map(String));
   return Object.entries(cat.items).filter(([id, it]) => {
-    if (owned.has(id) || Number(id) >= 10000 || !it.maps["11"] || !it.gold.purchasable) return false;
-    if (it.requiredChampion || it.requiredAlly || it.tags.includes("Consumable") || it.tags.includes("Trinket")) return false;
-    // Botas: solo las de nivel 2 (se hacen de las botas básicas) y si aún no tengo unas.
-    if (isBoots(it)) return !hasBoots && !!it.from?.includes("1001");
-    return !it.into?.length && it.gold.total >= 2000;
+    if (owned.has(id) || blocked.has(id)) return false;
+    // Botas: solo las de nivel 2 y si aún no tengo unas.
+    if (isTier2Boots(it)) return !hasBoots && !!it.maps["11"] && it.gold.purchasable && Number(id) < 10000;
+    return isCompleted(id, it);
   });
 }
 
-function goldLine(id: string, cat: Catalog, owned: Set<string>, gold: number) {
+function goldLine(id: string, cat: Catalog, owned: Set<string>, gold: number): Gold {
   const item = cat.items[id];
   const parts = (item.from ?? []).filter((c) => !owned.has(c)).map((c) => ({ id: c, it: cat.items[c] }));
   const have = (item.from ?? []).filter((c) => owned.has(c)).reduce((sum, c) => sum + (cat.items[c]?.gold.total ?? 0), 0);
   const need = item.gold.total - have;
   const g = Math.floor(gold);
-  if (g >= need) return `Ya te alcanza para ${item.name} (${g} de oro)`;
+  if (g >= need) return { kind: "ready", item: item.name, gold: g };
   const next = parts.filter((p) => p.it && p.it.gold.total <= g).sort((a, b) => b.it.gold.total - a.it.gold.total)[0];
-  return next ? `Con tu oro (${g}): ${next.it.name} → ${item.name}` : `Tienes ${g} de ${need} de oro para ${item.name}`;
+  return next ? { kind: "next", part: next.it.name, item: item.name, gold: g } : { kind: "short", item: item.name, gold: g, need };
 }
 
-export function advise(game: LiveGame, cat: Catalog): Advice | null {
+const MIN_GAMES = 20;
+/** El inicio se muestra hasta el segundo 90. */
+const START_S = 90;
+/** Por debajo de esto, el campeón no arma ese ítem (con datos del parche). */
+const MIN_BUILT = 0.02;
+
+/** Datos de mi campeón: mi rol si tiene muestra, si no todos los roles. */
+function champBuilds(builds: Builds | undefined, champ: DdChamp | undefined) {
+  if (!builds || !champ) return {};
+  const key = Object.keys(builds.champs).find((k) => k.toLowerCase() === champ.id.toLowerCase());
+  const roles = key ? builds.champs[key] : undefined;
+  const enough = (r?: RoleBuild) => (r && r.games >= MIN_GAMES ? r : undefined);
+  return { roles, all: enough(roles?.["ALL"]) };
+}
+
+export function advise(game: LiveGame, cat: Catalog, builds?: Builds): Advice | null {
   const ap = game.activePlayer;
   if (!ap || (game.gameData && game.gameData.mapNumber !== 11)) return null;
   const me = game.allPlayers.find(
@@ -274,49 +291,90 @@ export function advise(game: LiveGame, cat: Catalog): Advice | null {
   const enemies = game.allPlayers.filter((p) => p.team !== me.team);
   if (!enemies.length) return null;
 
-  // Amenaza del equipo enemigo: cada perfil pesa según qué tan fuerte va ese jugador.
+  // Amenaza del equipo enemigo: cada perfil pesa según qué tan fuerte va ese jugador comparado conmigo.
+  // Si todos van parejos conmigo suma 1; si van detrás, el peso cae con el cuadrado y no se sugiere nada.
   const powers = enemies.map((p) => power(p, cat));
-  const total = powers.reduce((a, b) => a + b, 0);
-  const avg = total / enemies.length;
+  const mine = power(me, cat);
   const profiles = enemies.map((p, i) => {
     const pr = profile(p, champOf(p), cat);
     // Solo cuenta como «frágil para matar» el que va fedeado.
-    pr.squishy *= clamp(powers[i] / avg - 1);
+    pr.squishy *= clamp(powers[i] / mine - 1);
+    // Un combo solo es peligro si va por delante de mí: pleno desde un 25 % más de poder.
+    const ahead = clamp((powers[i] / mine - 1) * 4);
+    pr.physicalBurst *= ahead;
+    pr.magicBurst *= ahead;
     return pr;
   });
-  const weights = powers.map((pw) => pw / total);
+  const weights = powers.map((pw) => (pw / mine) ** 2 / 5);
   const team = zero();
   profiles.forEach((pr, i) => THREATS.forEach((t) => (team[t] += weights[i] * pr[t])));
 
   const owned = new Set(ids(me));
   const covered = new Set([...owned].flatMap((id) => RULES[id] ?? []));
-  const style = myStyle(me, champOf(me), cat);
+  // Cortacuras: no hace falta si en mi equipo ya hay uno armándose por cada curador enemigo.
+  const healers = profiles.filter((pr) => pr.healing >= 0.5).length;
+  const cutsHealing = (id: string) => !!RULES[id]?.includes("antiHeal");
+  const arming = game.allPlayers.filter((p) => p.team === me.team && p !== me && ids(p).some(cutsHealing)).length;
+  if (arming && healers <= arming) covered.add("antiHeal");
+  const myChamp = champOf(me);
+  const style = myStyle(me, myChamp, cat);
+  const usesMana = /^man[aá]$/i.test(myChamp?.partype ?? "Maná");
+  const { roles, all } = champBuilds(builds, myChamp);
+  // Sin estadísticas, el crítico es de tiradores; con ellas vale si el campeón lo arma (Yasuo, Yone…).
+  const crit = !!all || !!myChamp?.tags.includes("Marksman");
+  const inRole = me.position ? roles?.[me.position] : undefined;
+  const role = inRole && inRole.games >= MIN_GAMES ? inRole : all;
+  const built = (id: string) => (all ? (all.items.find((o) => String(o.items[0]) === id)?.games ?? 0) / all.games : 1);
+  const ref = (id: string): ItemRef => {
+    const it = cat.items[id];
+    return { id, name: it?.name ?? id, icon: `${DDRAGON}/cdn/${cat.version}/img/item/${it?.image.full ?? `${id}.png`}` };
+  };
 
   const scored = candidates(cat, owned)
+    // Con datos del parche, solo lo que este campeón arma de verdad.
+    // Las botas no entran en esas estadísticas (solo cuentan ítems completos).
+    .filter(([id, it]) => isTier2Boots(it) || built(id) >= MIN_BUILT)
     .map(([id, item]) => {
       const { stats, special } = counters(id, item, covered);
       const part = (v: Partial<Profile>, t: Threat) => (v[t] ?? 0) * team[t];
       const top = (v: Partial<Profile>) => THREATS.reduce((a, t) => (part(v, t) > part(v, a) ? t : a));
-      const score = THREATS.reduce((sum, t) => sum + part(stats, t) + part(special, t), 0) * fit(item, style);
+      const score = THREATS.reduce((sum, t) => sum + part(stats, t) + part(special, t), 0) * fit(item, style, usesMana, crit);
       // El motivo es el efecto especial del ítem si pesa algo (Corazón de Hielo: velocidad de ataque, no armadura).
       const s = top(special);
       const best = part(special, s) >= 0.1 ? s : top(stats);
       return { id, item, score, best };
     })
     .filter((x) => x.score >= MIN_SCORE)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, MAX_TIPS);
+    .sort((a, b) => b.score - a.score);
 
-  const tips = scored.map(({ id, item, best }) => {
+  const reason = (best: Threat): Reason => {
     const i = profiles.reduce((top, pr, j) => (weights[j] * pr[best] > weights[top] * profiles[top][best] ? j : top), 0);
     const e = enemies[i];
-    const who = `${champOf(e)?.name ?? e.championName} (${e.scores.kills}/${e.scores.deaths}/${e.scores.assists})`;
+    return { threat: best, champ: champOf(e)?.name ?? e.championName, kda: `${e.scores.kills}/${e.scores.deaths}/${e.scores.assists}` };
+  };
+  const gold = (tips: Tip[]) => (tips.length ? goldLine(tips[0].id, cat, owned, ap.currentGold) : null);
+
+  if (role && (game.gameData?.gameTime ?? Infinity) < START_S)
     return {
-      id,
-      name: item.name,
-      icon: `${DDRAGON}/cdn/${cat.version}/img/item/${item.image.full}`,
-      reason: REASON[best](who),
+      title: "start",
+      start: role.start.map((o) => ({ items: o.items.map((id) => ref(String(id))), share: o.games / role.games })),
+      tips: [],
+      gold: null,
     };
-  });
-  return { tips, gold: tips.length ? goldLine(tips[0].id, cat, owned, ap.currentGold) : "" };
+
+  // Antes del primer ítem completo: lo que más se compra primero; si además contrarresta, con su motivo.
+  const first = [...owned].some((id) => isCompleted(id, cat.items[id]))
+    ? []
+    : (role?.first ?? []).map((o) => String(o.items[0])).filter((id) => !owned.has(id) && cat.items[id]);
+  if (role && first.length) {
+    const tips = first.slice(0, MAX_TIPS).map((id): Tip => {
+      const hit = scored.find((x) => x.id === id);
+      const share = role.first.find((o) => String(o.items[0]) === id)!.games / role.games;
+      return { ...ref(id), share, ...(hit && { reason: reason(hit.best) }) };
+    });
+    return { title: "first", start: [], tips, gold: gold(tips) };
+  }
+
+  const tips = scored.slice(0, MAX_TIPS).map(({ id, best }): Tip => ({ ...ref(id), reason: reason(best) }));
+  return { title: "counter", start: [], tips, gold: gold(tips) };
 }

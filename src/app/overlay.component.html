@@ -1,21 +1,36 @@
 @if (advice(); as a) {
-  @if (a.tips.length) {
-    <section class="coach" aria-live="polite">
-      <p class="head">Considera</p>
-      @for (t of a.tips; track t.id) {
+  @if (a.start.length || a.tips.length) {
+    <section class="coach" aria-live="polite" [class.moving]="moving" [style.opacity]="opacity()" (mousedown)="drag()">
+      <p class="head">{{ moving ? t.home.dragMe : t.titles[a.title] }}</p>
+      @for (s of a.start; track $index) {
+        <div class="start">
+          @for (i of s.items; track $index) {
+            <img [src]="i.icon" [alt]="i.name" [title]="i.name" width="32" height="32" />
+          }
+          <span>{{ t.share(s.share) }}</span>
+        </div>
+      }
+      @for (tip of a.tips; track tip.id) {
         <div class="tip">
-          <img [src]="t.icon" alt="" width="32" height="32" />
+          <img [src]="tip.icon" alt="" width="32" height="32" />
           <div>
-            <b>{{ t.name }}</b>
-            <span>{{ t.reason }}</span>
+            <b>
+              {{ tip.name }}
+              @if (tip.share != null) {
+                <small>{{ t.share(tip.share) }}</small>
+              }
+            </b>
+            @if (tip.reason; as r) {
+              <span>{{ t.reason[r.threat](r.champ + " (" + r.kda + ")") }}</span>
+            }
           </div>
         </div>
       }
-      @if (a.gold) {
-        <p class="gold">{{ a.gold }}</p>
+      @if (a.gold; as g) {
+        <p class="gold">{{ t.gold(g) }}</p>
       }
     </section>
   }
 } @else if (noData()) {
-  <section class="coach"><p class="head">L Coach no pudo bajar los datos de ítems. Revisa tu internet.</p></section>
+  <section class="coach"><p class="head">{{ t.noData }}</p></section>
 }
