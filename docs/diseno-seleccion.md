@@ -18,12 +18,18 @@ En la selección de campeones, el usuario quiere que L Coach le diga **cuál de 
 - Si todavía no hay rival en tu línea, o nada de tu pool lo contrarresta, recomienda tu principal disponible con el motivo «tu principal».
 - **Puente con Listo, solo preparado.** Mientras dura la selección, L Coach escribe su recomendación en `%LOCALAPPDATA%\pe.lcoach.app\pick.json` y borra el archivo al terminar. El formato queda documentado en el README. Listo no se toca en esta versión.
 
+- **Bans:** cuando te toca banear, el panel dice «Banea» con hasta 3 campeones. Prioriza los que contrarrestan a los primeros de tu línea y juegan tu rol. Si no hay ninguno, el más jugado en tu línea.
+- **Sinergias:**
+  - suma puntos a los campeones de tu pool que combinan con lo que ya fijaron tus aliados, según una tabla con motivo (Yasuo con Malphite, Xayah con Rakan…);
+  - también suma si tu equipo va casi todo con un tipo de daño y tu campeón aporta el otro. El tipo de daño sale de los ítems que arma cada campeón en `builds.json`.
+- **Motivos en es, en y pt:** la tabla de counters y la de sinergias traen los tres idiomas.
+- **Puente con Listo, hecho en los dos lados:**
+  - L Coach tiene el interruptor «Enviar a Listo (prueba)», encendido por defecto. Apagado, no escribe `pick.json`;
+  - `pick.json` lleva también el ban: `{ "champion", "ban", "role", "at" }`;
+  - Listo tiene el interruptor «Seguir a L Coach (prueba)», apagado por defecto. Encendido, al elegir o banear usa lo que recomienda L Coach si el archivo tiene menos de 20 s y ese campeón está disponible; si no, sigue con sus líneas como hoy.
+
 ## No entra en esta versión
-- Recomendar bans.
-- Sinergias con tu equipo.
 - ARAM y Arena.
-- El lado de Listo del puente: la opción «Seguir a L Coach».
-- Los motivos en inglés y portugués.
 
 ## Lo que no puede pasar
 - Que L Coach elija, banee o marque un campeón: solo muestra.
@@ -75,7 +81,7 @@ El usuario eligió ver la recomendación en el panel sobre el cliente, en vez de
 - 10 campeones por línea: caben en dos filas de cinco en la ventana de 420 px.
 - Se reordena quitando y volviendo a agregar, sin arrastrar.
 - La carpeta del juego no se configura por ahora: se usan las de instalación por defecto, como Listo sin la opción personalizada.
-- Por ahora los motivos están solo en español. En inglés y portugués el panel dice «Counter de {enemigo}».
+- «Prueba» en los dos interruptores lo leo como «experimental», según el pedido del usuario: «en Listo un botón que siga, PRUEBA LCOACH; en L Coach, PRUEBA LISTO».
 - Las estadísticas de enfrentamientos se acumulan de los últimos 3 parches.
 
 ## Lo que queda a criterio de quien lo construya
