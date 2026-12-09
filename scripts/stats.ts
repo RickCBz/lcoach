@@ -20,7 +20,14 @@ class KeyError extends Error {}
 
 async function request(host: string, path: string): Promise<any> {
   for (let tries = 0; tries < 6; tries++) {
-    const r = await fetch(`https://${host}${path}`, { headers: { "X-Riot-Token": KEY! } });
+    let r: Response;
+    try {
+      r = await fetch(`https://${host}${path}`, { headers: { "X-Riot-Token": KEY! } });
+    } catch {
+      // Corte de red momentáneo: sin esto, una sola caída terminaba la corrida entera.
+      await sleep(5000);
+      continue;
+    }
     if (r.status === 401 || r.status === 403) throw new KeyError("La clave no es válida o ya venció (dura 24 horas).");
     if (r.status === 429) {
       await sleep((Number(r.headers.get("retry-after")) || 10) * 1000);
@@ -71,8 +78,11 @@ async function region(route: string, platforms: string[]) {
       if (seen.has(id)) continue;
       seen.add(id);
       const match = await get(host, `/lol/match/v5/matches/${id}`);
-      // Solo el parche actual y sin rendiciones tempranas (las builds quedan a medias).
-      if (!match?.info.gameVersion?.startsWith(patch + ".") || match.info.gameDuration < 900) continue;
+      if (!match) continue;
+      // Vienen de la más nueva a la más vieja: la primera del parche anterior cierra la lista de este jugador.
+      if (!match.info.gameVersion?.startsWith(patch + ".")) break;
+      // Sin rendiciones tempranas (las builds quedan a medias).
+      if (match.info.gameDuration < 900) continue;
       const timeline = await get(host, `/lol/match/v5/matches/${id}/timeline`);
       if (!timeline) continue;
       picks.push(...picksFromMatch(match, timeline, items));
