@@ -1,0 +1,35 @@
+<header class="top">
+  <div class="brand">
+    <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+      <rect x="2" y="2" width="28" height="28" rx="9" />
+      <path d="M9.5 19l4.5-4.5 3.5 3.5 5-5M18.5 13h4v4" />
+    </svg>
+    <h1>L Coach</h1>
+    <button class="donate" (click)="donate()" title="Apoya el proyecto con una donación">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13.5S2.5 10.2 2.5 6.2A2.9 2.9 0 0 1 8 4.8a2.9 2.9 0 0 1 5.5 1.4c0 4-5.5 7.3-5.5 7.3z" /></svg>
+      Apoyar
+    </button>
+  </div>
+  <p class="status" role="status" [class.on]="inGame()">
+    <span class="dot"></span>{{ inGame() ? "En partida" : "Esperando partida" }}
+  </p>
+</header>
+
+<main class="card">
+  <p class="lead">Durante la partida, L Coach mira lo mismo que ves con <kbd>Tab</kbd> y te sugiere ítems para ganarle a lo que arma el enemigo. Tú decides qué comprar.</p>
+  <ul>
+    <li>El panel aparece solo al empezar la partida, a la derecha de la pantalla.</li>
+    <li>Juega con LoL en modo de ventana <b>Sin bordes</b>; en pantalla completa el panel no se ve.</li>
+    <li><kbd>{{ hotkey }}</kbd> muestra u oculta el panel.</li>
+    <li>Puedes cerrar esta ventana: L Coach sigue en la bandeja.</li>
+  </ul>
+</main>
+
+<p class="legal">
+  L Coach no está respaldado por Riot Games y no refleja las opiniones de Riot Games ni de nadie involucrado oficialmente en la producción o gestión de sus propiedades. Riot Games y todas sus propiedades asociadas son marcas comerciales o registradas de Riot Games, Inc.
+</p>
+
+<footer class="credits">
+  <span>© {{ year }} RickCB</span>
+  <span>v{{ version() }}</span>
+</footer>
