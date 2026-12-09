@@ -63,6 +63,10 @@ npm run stats               # builds del parche (ver abajo)
 - [src-tauri/src/lib.rs](src-tauri/src/lib.rs): bandeja, panel sobre el juego, atajo, ventana «Abrir» y `pick.json`.
 - [scripts/stats.ts](scripts/stats.ts): arma `src/assets/builds.json` (inicio, primer ítem e ítems que arma cada campeón por rol) con partidas de Challenger y Grandmaster del parche actual, y `src/assets/matchups.json` (quién le gana a quién en cada línea, de los 3 últimos parches), desde la API oficial de Riot (Match-V5). Se corre una vez por parche con una clave de [developer.riotgames.com](https://developer.riotgames.com) en la variable `RIOT_API_KEY`; tarda alrededor de media hora. La clave nunca se guarda en el repo.
 
+### Publicar una versión
+
+Sube `version` en `package.json`, agrega su sección en [CHANGELOG.md](CHANGELOG.md) (el workflow falla sin ella y la usa como notas), une a `master` y crea el tag `vX.Y.Z`. [release.yml](.github/workflows/release.yml) compila el instalador y publica `latest.json`, que es lo que lee el botón «Buscar actualización». La firma del actualizador usa la misma clave que Listo: el repositorio necesita los secretos `TAURI_SIGNING_PRIVATE_KEY` y `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+
 ### Privacidad
 
 L Coach no envía datos personales ni de uso. Solo se conecta a:
