@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { advise, Catalog, LiveGame, LivePlayer } from "./coach";
-import type { Builds } from "./items";
+import type { Builds, DdItem } from "./items";
 import { CONQUEROR, GROUPS, RULES } from "./rules";
 import champs from "./fixtures/champion.json";
 import items from "./fixtures/item.json";
@@ -138,6 +138,29 @@ describe("advise", () => {
     ];
     const ids = tipIds(game({ champ: "Darius", items: [3053, 3071, 3047], k: 3, d: 2 }, allies, burst));
     expect(ids.filter((id) => ["3156", "6673"].includes(id))).toEqual([]);
+  });
+
+  // Sin estadísticas del campeón, la clase de Data Dragon es lo único que hay.
+  const fed: Spec[] = [
+    { champ: "Jinx", items: [3031, 3006, 3094], k: 8, d: 1, a: 2 },
+    { champ: "Zed", items: [6692, 3142], k: 6, d: 2, a: 3 },
+    { champ: "Syndra", items: [6655, 3020], k: 5, d: 2, a: 4 },
+    { champ: "Aatrox", items: [6692, 3047], k: 4, d: 2, a: 3 },
+    { champ: "Malphite", items: [3068, 3047], k: 1, d: 2, a: 6 },
+  ];
+  const tagged = (ids: string[], tag: string) => ids.filter((id) => (items.data as Record<string, DdItem>)[id].tags.includes(tag));
+
+  it("sin datos, el crítico es solo para tiradores (Darius, Zed y Bel'Veth no; Jinx sí)", () => {
+    for (const champ of ["Darius", "Zed", "Belveth"]) expect(tagged(tipIds(game({ champ, k: 1, d: 3, a: 1 }, allies, fed)), "CriticalStrike")).toEqual([]);
+    expect(tagged(tipIds(game({ champ: "Jinx", k: 1, d: 3, a: 1 }, allies, fed)), "CriticalStrike")).not.toEqual([]);
+  });
+
+  it("luchador con etiqueta de mago, sin datos: ítems de AP (Mordekaiser, Rumble)", () => {
+    for (const champ of ["Mordekaiser", "Rumble"]) {
+      const ids = tipIds(game({ champ, k: 1, d: 3, a: 1 }, allies, fed));
+      expect(tagged(ids, "SpellDamage")).not.toEqual([]);
+      expect(tagged(ids, "CriticalStrike")).toEqual([]);
+    }
   });
 
   it("todos los ids de GROUPS existen en el catálogo", () => {

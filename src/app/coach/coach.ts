@@ -186,7 +186,7 @@ function myStyle(me: LivePlayer, champ: DdChamp | undefined, cat: Catalog): Styl
   const base: Style =
     tags[0] === "Tank" || (tags[0] === "Support" && tags.includes("Tank"))
       ? "tank"
-      : tags[0] === "Fighter"
+      : tags[0] === "Fighter" && !tags.includes("Mage")
         ? "bruiser"
         : tags[0] === "Mage" || info.magic > info.attack
           ? "ap"
@@ -202,10 +202,11 @@ function myStyle(me: LivePlayer, champ: DdChamp | undefined, cat: Catalog): Styl
 }
 
 /** Qué tanto encaja un ítem con mi forma de jugar (0 = nada). */
-function fit(item: DdItem, style: Style, usesMana: boolean) {
+function fit(item: DdItem, style: Style, usesMana: boolean, crit: boolean) {
   const st = (k: string) => item.stats[k] ?? 0;
   const has = (...t: string[]) => t.some((x) => item.tags.includes(x));
   if (!usesMana && (st("FlatMPPoolMod") > 0 || has("Mana", "ManaRegen"))) return 0;
+  if (!crit && has("CriticalStrike")) return 0;
   if (has("Boots")) return 1;
   const ad = st("FlatPhysicalDamageMod") > 0 || has("Damage", "CriticalStrike", "AttackSpeed");
   const ap = st("FlatMagicDamageMod") > 0 || has("SpellDamage");
@@ -319,6 +320,8 @@ export function advise(game: LiveGame, cat: Catalog, builds?: Builds): Advice | 
   const style = myStyle(me, myChamp, cat);
   const usesMana = /^man[aá]$/i.test(myChamp?.partype ?? "Maná");
   const { roles, all } = champBuilds(builds, myChamp);
+  // Sin estadísticas, el crítico es de tiradores; con ellas vale si el campeón lo arma (Yasuo, Yone…).
+  const crit = !!all || !!myChamp?.tags.includes("Marksman");
   const inRole = me.position ? roles?.[me.position] : undefined;
   const role = inRole && inRole.games >= MIN_GAMES ? inRole : all;
   const built = (id: string) => (all ? (all.items.find((o) => String(o.items[0]) === id)?.games ?? 0) / all.games : 1);
@@ -335,7 +338,7 @@ export function advise(game: LiveGame, cat: Catalog, builds?: Builds): Advice | 
       const { stats, special } = counters(id, item, covered);
       const part = (v: Partial<Profile>, t: Threat) => (v[t] ?? 0) * team[t];
       const top = (v: Partial<Profile>) => THREATS.reduce((a, t) => (part(v, t) > part(v, a) ? t : a));
-      const score = THREATS.reduce((sum, t) => sum + part(stats, t) + part(special, t), 0) * fit(item, style, usesMana);
+      const score = THREATS.reduce((sum, t) => sum + part(stats, t) + part(special, t), 0) * fit(item, style, usesMana, crit);
       // El motivo es el efecto especial del ítem si pesa algo (Corazón de Hielo: velocidad de ataque, no armadura).
       const s = top(special);
       const best = part(special, s) >= 0.1 ? s : top(stats);
