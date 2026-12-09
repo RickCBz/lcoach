@@ -451,6 +451,10 @@ app-home {
 .grid button:hover {
   background: var(--surface-2);
 }
+.grid button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
 .grid img {
   display: block;
   width: 42px;

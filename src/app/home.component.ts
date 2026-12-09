@@ -51,7 +51,8 @@ export class HomeComponent implements OnInit, OnDestroy {
   /** Primero los que empiezan con lo escrito ("vi" → Vi antes que Anivia), para que Enter acierte. */
   filtered = computed(() => {
     const q = norm(this.query());
-    const hits = this.champs().filter((c) => norm(c.name).includes(q) && !this.list().includes(c.id));
+    // Los que ya están en la línea se ven pero no se agregan: «ze» + Enter con Zed ya puesto no suma a Zeri.
+    const hits = this.champs().filter((c) => norm(c.name).includes(q));
     const starts = (c: Champ) => norm(c.name).startsWith(q);
     return [...hits.filter(starts), ...hits.filter((c) => !starts(c))];
   });

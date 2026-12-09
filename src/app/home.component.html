@@ -75,7 +75,7 @@
           <ul class="grid">
             @for (c of filtered(); track c.id) {
               <li>
-                <button (click)="choose(c)">
+                <button (click)="choose(c)" [disabled]="list().includes(c.id)">
                   <img [src]="c.icon" alt="" loading="lazy" width="44" height="44" />
                   <span>{{ c.name }}</span>
                 </button>
