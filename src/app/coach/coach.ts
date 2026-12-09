@@ -7,7 +7,10 @@ export type { DdItem } from "./items";
 
 export interface DdChamp {
   id: string;
+  /** Número del campeón: el mismo que usa el cliente de LoL. */
+  key: string;
   name: string;
+  image: { full: string };
   /** Recurso del campeón, traducido ("Maná", "Energía", "Ninguno"…; vacío en algunos como Bel'Veth). */
   partype: string;
   tags: string[];
@@ -88,7 +91,7 @@ export type Threat = (typeof THREATS)[number];
 type Profile = Record<Threat, number>;
 type Style = "ad" | "ap" | "tank" | "bruiser";
 
-const DDRAGON = "https://ddragon.leagueoflegends.com";
+export const DDRAGON = "https://ddragon.leagueoflegends.com";
 /** Puntaje mínimo para mostrar un ítem; por debajo, la partida no pide nada especial. */
 const MIN_SCORE = 0.25;
 const MAX_TIPS = 3;
