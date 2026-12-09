@@ -17,6 +17,8 @@ export interface DdItem {
 export interface DdChamp {
   id: string;
   name: string;
+  /** Recurso del campeón, traducido ("Maná", "Energía", "Ninguno"…; vacío en algunos como Bel'Veth). */
+  partype: string;
   tags: string[];
   info: { attack: number; defense: number; magic: number };
 }
@@ -200,9 +202,10 @@ function myStyle(me: LivePlayer, champ: DdChamp | undefined, cat: Catalog): Styl
 }
 
 /** Qué tanto encaja un ítem con mi forma de jugar (0 = nada). */
-function fit(item: DdItem, style: Style) {
+function fit(item: DdItem, style: Style, usesMana: boolean) {
   const st = (k: string) => item.stats[k] ?? 0;
   const has = (...t: string[]) => t.some((x) => item.tags.includes(x));
+  if (!usesMana && (st("FlatMPPoolMod") > 0 || has("Mana", "ManaRegen"))) return 0;
   if (has("Boots")) return 1;
   const ad = st("FlatPhysicalDamageMod") > 0 || has("Damage", "CriticalStrike", "AttackSpeed");
   const ap = st("FlatMagicDamageMod") > 0 || has("SpellDamage");
@@ -290,14 +293,16 @@ export function advise(game: LiveGame, cat: Catalog): Advice | null {
 
   const owned = new Set(ids(me));
   const covered = new Set([...owned].flatMap((id) => RULES[id] ?? []));
-  const style = myStyle(me, champOf(me), cat);
+  const myChamp = champOf(me);
+  const style = myStyle(me, myChamp, cat);
+  const usesMana = /^man[aá]$/i.test(myChamp?.partype ?? "Maná");
 
   const scored = candidates(cat, owned)
     .map(([id, item]) => {
       const { stats, special } = counters(id, item, covered);
       const part = (v: Partial<Profile>, t: Threat) => (v[t] ?? 0) * team[t];
       const top = (v: Partial<Profile>) => THREATS.reduce((a, t) => (part(v, t) > part(v, a) ? t : a));
-      const score = THREATS.reduce((sum, t) => sum + part(stats, t) + part(special, t), 0) * fit(item, style);
+      const score = THREATS.reduce((sum, t) => sum + part(stats, t) + part(special, t), 0) * fit(item, style, usesMana);
       // El motivo es el efecto especial del ítem si pesa algo (Corazón de Hielo: velocidad de ataque, no armadura).
       const s = top(special);
       const best = part(special, s) >= 0.1 ? s : top(stats);

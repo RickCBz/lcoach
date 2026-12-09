@@ -57,6 +57,15 @@ describe("advise", () => {
     expect(heart?.reason).toBe("Jinx (8/1/2) pega con velocidad de ataque");
   });
 
+  it("campeón sin maná: nunca ítems con maná (Bel'Veth contra Varus de velocidad de ataque)", () => {
+    const varus = { champ: "Varus", items: [3153, 3124, 3006], k: 7, d: 2, a: 3 };
+    const tips = advise(game({ champ: "Belveth", items: [6672] }, allies, [varus, ...quiet]), cat)!.tips;
+    expect(tips.length).toBeGreaterThan(0);
+    for (const t of tips) expect(cat.items[t.id].stats["FlatMPPoolMod"] ?? 0, t.name).toBe(0);
+    // Un tanque con maná sí lo puede usar.
+    expect(tipIds(game({ champ: "Malphite", items: [1001, 3068] }, allies, [varus, ...quiet]))).toContain("3110");
+  });
+
   it("asesino físico fedeado contra mí: protección física, no contra daño mágico", () => {
     const zed = { champ: "Zed", items: [3142, 6692, 3814], k: 9, d: 1, a: 1 };
     const ids = tipIds(game({ champ: "Jinx", items: [3031] }, allies, [zed, ...quiet]));
