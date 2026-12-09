@@ -1,13 +1,17 @@
+mod client;
 mod live;
 
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use std::{
+    collections::HashMap,
     fs,
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
         Mutex,
     },
+    time::{SystemTime, UNIX_EPOCH},
 };
 use tauri::{
     image::Image,
@@ -34,11 +38,15 @@ pub struct Config {
     pub opacity: f64,
     /// Esquina superior izquierda del panel en píxeles lógicos; sin guardar, va al borde derecho.
     pub panel: Option<[f64; 2]>,
+    /// Campeones por línea (top, jungle, middle, bottom, utility, any), en orden de preferencia.
+    pub pool: HashMap<String, Vec<i64>>,
+    /// Escribe la recomendación en pick.json para que Listo la pueda seguir.
+    pub share_listo: bool,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { lang: String::new(), opacity: 1.0, panel: None }
+        Self { lang: String::new(), opacity: 1.0, panel: None, pool: HashMap::new(), share_listo: true }
     }
 }
 
@@ -49,12 +57,23 @@ struct Shared {
     hidden: AtomicBool,
     /// El panel de ejemplo está abierto para arrastrarlo.
     moving: AtomicBool,
+    /// En la selección de campeones, con un turno para elegir.
+    selecting: AtomicBool,
+    /// Lo último que mandó el cliente: {session, pickable}.
+    select: Mutex<Option<Value>>,
+    /// Lo que el panel recomienda ahora: (campeón, ban, línea).
+    pick: Mutex<Option<(Option<i64>, Option<i64>, String)>>,
     cfg: Mutex<Config>,
 }
 
 impl Shared {
     fn cfg(&self) -> Config {
         self.cfg.lock().unwrap().clone()
+    }
+
+    /// El panel existe en partida y en la selección de campeones.
+    fn panel_wanted(&self) -> bool {
+        self.in_game.load(Ordering::Relaxed) || self.selecting.load(Ordering::Relaxed)
     }
 }
 
@@ -125,6 +144,9 @@ fn set_config(app: AppHandle, state: State<Shared>, mut cfg: Config) -> Result<(
     cfg.opacity = cfg.opacity.clamp(0.3, 1.0);
     save_config(&app, &cfg)?;
     let old = std::mem::replace(&mut *state.cfg.lock().unwrap(), cfg.clone());
+    if !cfg.share_listo {
+        remove_pick(&app);
+    }
     if old.lang != cfg.lang {
         refresh_tray(&app);
     }
@@ -158,10 +180,69 @@ async fn move_panel(app: AppHandle, on: bool) -> Result<(), String> {
         let _ = w.destroy();
     }
     state.moving.store(false, Ordering::Relaxed);
-    if state.in_game.load(Ordering::Relaxed) {
+    if state.panel_wanted() {
         open_overlay(&app);
     }
     Ok(())
+}
+
+#[tauri::command]
+fn get_select(state: State<Shared>) -> Option<Value> {
+    state.select.lock().unwrap().clone()
+}
+
+pub fn set_selecting(app: &AppHandle, data: Option<Value>) {
+    let st = app.state::<Shared>();
+    let on = data.is_some();
+    let was = st.selecting.swap(on, Ordering::Relaxed);
+    *st.select.lock().unwrap() = data.clone();
+    let _ = app.emit("select", &data);
+    if on && !was {
+        open_overlay(app);
+    } else if !on && was {
+        *st.pick.lock().unwrap() = None;
+        remove_pick(app);
+        if !st.in_game.load(Ordering::Relaxed) {
+            if let Some(w) = app.get_webview_window("overlay") {
+                let _ = w.destroy();
+            }
+        }
+    }
+}
+
+/// Lo que el panel recomienda, para Listo. Sin nada que recomendar se borra.
+#[tauri::command]
+fn set_pick(app: AppHandle, state: State<Shared>, champion: Option<i64>, ban: Option<i64>, role: String) {
+    let some = state.selecting.load(Ordering::Relaxed) && (champion.is_some() || ban.is_some());
+    *state.pick.lock().unwrap() = some.then_some((champion, ban, role));
+    write_pick(&app);
+}
+
+fn pick_path(app: &AppHandle) -> Option<PathBuf> {
+    Some(app.path().app_local_data_dir().ok()?.join("pick.json"))
+}
+
+/// Contrato con Listo (ver README): {"champion", "ban", "role", "at"}; `at` en milisegundos.
+fn pick_json(champion: Option<i64>, ban: Option<i64>, role: &str, at: u64) -> String {
+    json!({ "champion": champion, "ban": ban, "role": role, "at": at }).to_string()
+}
+
+/// Se reescribe cada segundo de la selección para que `at` diga que L Coach sigue ahí.
+pub fn write_pick(app: &AppHandle) {
+    let st = app.state::<Shared>();
+    let pick = st.pick.lock().unwrap().clone();
+    let (Some((champion, ban, role)), true, Some(path)) = (pick, st.cfg().share_listo, pick_path(app)) else {
+        return remove_pick(app);
+    };
+    let at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+    let _ = fs::create_dir_all(path.parent().unwrap());
+    let _ = fs::write(path, pick_json(champion, ban, &role, at));
+}
+
+fn remove_pick(app: &AppHandle) {
+    if let Some(p) = pick_path(app) {
+        let _ = fs::remove_file(p);
+    }
 }
 
 /// La posición guardada vale si su esquina cae en alguna pantalla [x, y, ancho, alto]; si no, la de siempre.
@@ -207,6 +288,8 @@ pub fn set_in_game(app: &AppHandle, on: bool) {
     let _ = app.emit("in_game", on);
     if on {
         open_overlay(app);
+    } else if app.state::<Shared>().selecting.load(Ordering::Relaxed) {
+        // Sigue la selección de campeones: el panel se queda.
     } else if let Some(w) = app.get_webview_window("overlay") {
         // Fuera de partida no queda ningún WebView del panel ocupando memoria.
         let _ = w.destroy();
@@ -272,7 +355,7 @@ fn toggle_overlay(app: &AppHandle) {
         if let Some(w) = app.get_webview_window("overlay") {
             let _ = w.destroy();
         }
-    } else if st.in_game.load(Ordering::Relaxed) {
+    } else if st.panel_wanted() {
         open_overlay(app);
     }
 }
@@ -348,7 +431,7 @@ pub fn run() {
                 tauri::async_runtime::spawn(move_panel(w.app_handle().clone(), false));
             }
         })
-        .invoke_handler(tauri::generate_handler![in_game, get_config, set_config, move_panel])
+        .invoke_handler(tauri::generate_handler![in_game, get_config, set_config, move_panel, get_select, set_pick])
         .setup(|app| {
             let cfg = load_config(app.handle());
             let lang = cfg.lang.clone();
@@ -373,6 +456,7 @@ pub fn run() {
             // Si otro programa ya usa el atajo, el panel se sigue manejando desde la bandeja.
             let _ = app.global_shortcut().register(hotkey());
             tauri::async_runtime::spawn(live::run(app.handle().clone()));
+            tauri::async_runtime::spawn(client::run(app.handle().clone()));
             open_home(app.handle());
             Ok(())
         })
@@ -408,6 +492,12 @@ mod tests {
     }
 
     #[test]
+    fn pick_json_follows_the_contract() {
+        let v: serde_json::Value = serde_json::from_str(&super::pick_json(Some(103), None, "middle", 42)).unwrap();
+        assert_eq!(v, serde_json::json!({"champion": 103, "ban": null, "role": "middle", "at": 42}));
+    }
+
+    #[test]
     fn tray_texts_fall_back_to_spanish() {
         assert_eq!(super::t("pt", "quit"), "Sair");
         assert_eq!(super::t("fr", "quit"), "Salir");
@@ -417,6 +507,10 @@ mod tests {
     fn config_defaults() {
         let c: super::Config = serde_json::from_str("{}").unwrap();
         assert_eq!((c.opacity, c.panel), (1.0, None));
+        // Un config.json de la 0.2: pool vacío y el puente con Listo encendido.
+        assert!(c.pool.is_empty() && c.share_listo);
+        let c: super::Config = serde_json::from_str(r#"{"pool":{"middle":[103,55]},"share_listo":false}"#).unwrap();
+        assert_eq!((c.pool["middle"].clone(), c.share_listo), (vec![103, 55], false));
         let c: super::Config = serde_json::from_str(r#"{"opacity":0.5,"panel":[10.0,20.0]}"#).unwrap();
         assert_eq!((c.opacity, c.panel), (0.5, Some([10.0, 20.0])));
     }
