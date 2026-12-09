@@ -224,6 +224,26 @@ html.overlay app-root {
   color: var(--muted);
   font-size: 12px;
 }
+.start {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 0;
+}
+.start img {
+  border-radius: 6px;
+  border: 1px solid var(--line);
+}
+.start span {
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.tip small {
+  margin-left: 4px;
+  color: var(--muted);
+  font-weight: 400;
+}
 .coach .gold {
   margin: 6px 0 0;
   padding-top: 6px;

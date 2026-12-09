@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { advise, Catalog, LiveGame, LivePlayer } from "./coach";
+import type { Builds } from "./items";
 import { CONQUEROR, GROUPS, RULES } from "./rules";
 import champs from "./fixtures/champion.json";
 import items from "./fixtures/item.json";
@@ -66,7 +67,7 @@ describe("advise", () => {
     expect(ids.some((id) => ["3110", "3143", "3047"].includes(id))).toBe(true);
     const heart = advise(game({ champ: "Malphite", items: [1001, 3068] }, allies, [jinx, ...quiet]), cat)!.tips.find((t) => t.id === "3110");
     // El motivo es lo que hace especial al ítem, no su armadura.
-    expect(heart?.reason).toBe("Jinx (8/1/2) pega con velocidad de ataque");
+    expect(heart?.reason).toEqual({ threat: "attackSpeed", champ: "Jinx", kda: "8/1/2" });
   });
 
   it("partida real: yo 10/4 con Bel'Veth y nadie me supera, no pide Ángel Guardián", () => {
@@ -174,7 +175,7 @@ describe("advise", () => {
   it("con oro suficiente para un componente lo dice", () => {
     const jinx = { champ: "Jinx", items: [3031, 3006, 3094, 3046], k: 8, d: 1, a: 2 };
     const a = advise(game({ champ: "Malphite", items: [3047, 3068] }, allies, [jinx, ...quiet], 1100), cat)!;
-    expect(a.gold).toMatch(/^Con tu oro \(1100\): .+ → /);
+    expect(a.gold).toMatchObject({ kind: "next", gold: 1100 });
   });
 
   it("sin jugador activo o fuera de la Grieta no aconseja", () => {
@@ -189,5 +190,67 @@ describe("advise", () => {
       expect(it, `ítem ${id}`).toBeDefined();
       expect(it.maps["11"] && it.gold.purchasable, `ítem ${id} (${it.name})`).toBe(true);
     }
+  });
+});
+
+describe("fases con estadísticas", () => {
+  const opt = (items: number[], games: number) => ({ items, games, wins: games / 2 });
+  const builds = {
+    patch: "16.24",
+    champs: {
+      Belveth: {
+        JUNGLE: { games: 100, start: [opt([1101, 2003], 80)], first: [opt([6672], 45), opt([3153], 30)], boots: [opt([3047], 50)], items: [] },
+        ALL: { games: 120, start: [opt([1101, 2003], 90)], first: [opt([6672], 50)], boots: [], items: [opt([6672], 60), opt([3153], 50)] },
+      },
+      Lux: { ALL: { games: 25, start: [opt([1056, 2003], 20)], first: [opt([6655], 15)], boots: [], items: [opt([6655], 20)] } },
+      Darius: {
+        ALL: { games: 100, start: [], first: [], boots: [], items: [3071, 3053, 6333, 3156, 3742, 3065, 6610, 3047].map((i) => opt([i], 40)) },
+      },
+    },
+  } as unknown as Builds;
+  const at = (g: LiveGame, t: number, pos = "JUNGLE"): LiveGame => ({
+    ...g,
+    gameData: { mapNumber: 11, gameTime: t },
+    allPlayers: g.allPlayers.map((p, i) => (i === 0 ? { ...p, position: pos } : p)),
+  });
+
+  it("minuto 0: inicio de mi campeón en mi rol", () => {
+    const a = advise(at(game({ champ: "Belveth" }, allies, quiet), 30), cat, builds)!;
+    expect(a.title).toBe("start");
+    expect(a.start[0].items.map((i) => i.id)).toEqual(["1101", "2003"]);
+    expect(a.start[0].share).toBeCloseTo(0.8);
+    expect(a.gold).toBeNull();
+  });
+
+  it("sin ítem completo: primer ítem por popularidad, con su %", () => {
+    const a = advise(at(game({ champ: "Belveth", items: [1101] }, allies, quiet), 600), cat, builds)!;
+    expect(a.title).toBe("first");
+    expect(a.tips.map((t) => [t.id, t.share])).toEqual([["6672", 0.45], ["3153", 0.3]]);
+  });
+
+  it("con un ítem completo: consejos situacionales", () => {
+    expect(advise(at(game({ champ: "Belveth", items: [6672] }, allies, quiet), 900), cat, builds)!.title).toBe("counter");
+  });
+
+  it("sin rol (personalizada): usa ALL", () => {
+    const a = advise(at(game({ champ: "Lux" }, allies, quiet), 30, ""), cat, builds)!;
+    expect(a.start[0].items[0].id).toBe("1056");
+  });
+
+  it("campeón sin datos: salta a situacional sin fallar", () => {
+    expect(advise(at(game({ champ: "Malphite" }, allies, quiet), 30), cat, builds)!.title).toBe("counter");
+  });
+
+  it("con datos del campeón: nunca sugiere ítems que no arma (Darius y el crítico)", () => {
+    const burst = [
+      { champ: "Syndra", items: [3089, 6655], k: 9, d: 1 },
+      { champ: "Leblanc", items: [3089, 6655], k: 8, d: 1 },
+      { champ: "Zed", items: [3142], k: 6, d: 1 },
+      ...quiet.slice(0, 2),
+    ];
+    const g = at(game({ champ: "Darius", items: [3071, 3047], k: 3, d: 2 }, allies, burst), 900, "TOP");
+    const ids = advise(g, cat, builds)!.tips.map((t) => t.id);
+    expect(ids.length).toBeGreaterThan(0);
+    expect(ids.every((id) => ["3071", "3053", "6333", "3156", "3742", "3065", "6610", "3047"].includes(id)), ids.join()).toBe(true);
   });
 });

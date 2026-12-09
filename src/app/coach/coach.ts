@@ -1,4 +1,4 @@
-import { DdItem, isBoots, isCompleted, isTier2Boots } from "./items";
+import { Builds, DdItem, isBoots, isCompleted, isTier2Boots, RoleBuild } from "./items";
 import { CONQUEROR, Effect, GROUPS, HEALERS, LETHAL_TEMPO, RULES } from "./rules";
 
 export type { DdItem } from "./items";
@@ -28,23 +28,45 @@ export interface LivePlayer {
   items: { itemID: number }[];
   scores: { kills: number; deaths: number; assists: number };
   runes?: { keystone?: { id: number } };
+  /** TOP, JUNGLE, MIDDLE, BOTTOM, UTILITY; vacío en personalizadas. */
+  position?: string;
 }
 export interface LiveGame {
   activePlayer?: { riotId?: string; summonerName?: string; currentGold: number };
   allPlayers: LivePlayer[];
-  gameData?: { mapNumber: number };
+  gameData?: { mapNumber: number; gameTime?: number };
 }
 
-export interface Tip {
+/** El enemigo que más aporta a la amenaza que contrarresta el ítem. La vista arma la frase. */
+export interface Reason {
+  threat: Threat;
+  champ: string;
+  kda: string;
+}
+export interface ItemRef {
   id: string;
   name: string;
   icon: string;
-  reason: string;
 }
+export interface Tip extends ItemRef {
+  reason?: Reason;
+  /** En «primer ítem»: qué parte de las partidas lo compró primero (0 a 1). */
+  share?: number;
+}
+export interface StartSet {
+  items: ItemRef[];
+  share: number;
+}
+/** Qué hacer con el oro de ahora para el primer consejo. */
+export type Gold =
+  | { kind: "ready"; item: string; gold: number }
+  | { kind: "next"; part: string; item: string; gold: number }
+  | { kind: "short"; item: string; gold: number; need: number };
 export interface Advice {
+  title: "start" | "first" | "counter";
+  start: StartSet[];
   tips: Tip[];
-  /** Qué hacer con el oro de ahora para el primer consejo. */
-  gold: string;
+  gold: Gold | null;
 }
 
 // --- Motor ---
@@ -62,7 +84,7 @@ const THREATS = [
   "magicBurst",
   "squishy",
 ] as const;
-type Threat = (typeof THREATS)[number];
+export type Threat = (typeof THREATS)[number];
 type Profile = Record<Threat, number>;
 type Style = "ad" | "ap" | "tank" | "bruiser";
 
@@ -83,19 +105,6 @@ const EFFECT_THREAT: Record<Exclude<Effect, "antiBurst">, Threat> = {
 /** Peso de cada efecto: el burst pesa más porque matar rápido al carry fedeado decide peleas. */
 const EFFECT_VALUE: Partial<Record<Effect, number>> = { burst: 1.5 };
 
-const REASON: Record<Threat, (who: string) => string> = {
-  physical: (w) => `${w} pega con daño físico`,
-  magic: (w) => `${w} pega con daño mágico`,
-  attackSpeed: (w) => `${w} pega con velocidad de ataque`,
-  crit: (w) => `${w} pega con críticos`,
-  healing: (w) => `${w} se cura mucho`,
-  armor: (w) => `${w} acumula armadura`,
-  mr: (w) => `${w} acumula resistencia mágica`,
-  health: (w) => `${w} tiene mucha vida`,
-  physicalBurst: (w) => `${w} te puede matar de un combo`,
-  magicBurst: (w) => `${w} te puede matar de un combo`,
-  squishy: (w) => `${w} es frágil: lo matas más rápido`,
-};
 
 const clamp = (n: number) => Math.min(1, Math.max(0, n));
 const zero = (): Profile => Object.fromEntries(THREATS.map((t) => [t, 0])) as Profile;
@@ -244,18 +253,33 @@ function candidates(cat: Catalog, owned: Set<string>) {
   });
 }
 
-function goldLine(id: string, cat: Catalog, owned: Set<string>, gold: number) {
+function goldLine(id: string, cat: Catalog, owned: Set<string>, gold: number): Gold {
   const item = cat.items[id];
   const parts = (item.from ?? []).filter((c) => !owned.has(c)).map((c) => ({ id: c, it: cat.items[c] }));
   const have = (item.from ?? []).filter((c) => owned.has(c)).reduce((sum, c) => sum + (cat.items[c]?.gold.total ?? 0), 0);
   const need = item.gold.total - have;
   const g = Math.floor(gold);
-  if (g >= need) return `Ya te alcanza para ${item.name} (${g} de oro)`;
+  if (g >= need) return { kind: "ready", item: item.name, gold: g };
   const next = parts.filter((p) => p.it && p.it.gold.total <= g).sort((a, b) => b.it.gold.total - a.it.gold.total)[0];
-  return next ? `Con tu oro (${g}): ${next.it.name} → ${item.name}` : `Tienes ${g} de ${need} de oro para ${item.name}`;
+  return next ? { kind: "next", part: next.it.name, item: item.name, gold: g } : { kind: "short", item: item.name, gold: g, need };
 }
 
-export function advise(game: LiveGame, cat: Catalog): Advice | null {
+const MIN_GAMES = 20;
+/** El inicio se muestra hasta el segundo 90. */
+const START_S = 90;
+/** Por debajo de esto, el campeón no arma ese ítem (con datos del parche). */
+const MIN_BUILT = 0.02;
+
+/** Datos de mi campeón: mi rol si tiene muestra, si no todos los roles. */
+function champBuilds(builds: Builds | undefined, champ: DdChamp | undefined) {
+  if (!builds || !champ) return {};
+  const key = Object.keys(builds.champs).find((k) => k.toLowerCase() === champ.id.toLowerCase());
+  const roles = key ? builds.champs[key] : undefined;
+  const enough = (r?: RoleBuild) => (r && r.games >= MIN_GAMES ? r : undefined);
+  return { roles, all: enough(roles?.["ALL"]) };
+}
+
+export function advise(game: LiveGame, cat: Catalog, builds?: Builds): Advice | null {
   const ap = game.activePlayer;
   if (!ap || (game.gameData && game.gameData.mapNumber !== 11)) return null;
   const me = game.allPlayers.find(
@@ -294,8 +318,18 @@ export function advise(game: LiveGame, cat: Catalog): Advice | null {
   const myChamp = champOf(me);
   const style = myStyle(me, myChamp, cat);
   const usesMana = /^man[aá]$/i.test(myChamp?.partype ?? "Maná");
+  const { roles, all } = champBuilds(builds, myChamp);
+  const inRole = me.position ? roles?.[me.position] : undefined;
+  const role = inRole && inRole.games >= MIN_GAMES ? inRole : all;
+  const built = (id: string) => (all ? (all.items.find((o) => String(o.items[0]) === id)?.games ?? 0) / all.games : 1);
+  const ref = (id: string): ItemRef => {
+    const it = cat.items[id];
+    return { id, name: it?.name ?? id, icon: `${DDRAGON}/cdn/${cat.version}/img/item/${it?.image.full ?? `${id}.png`}` };
+  };
 
   const scored = candidates(cat, owned)
+    // Con datos del parche, solo lo que este campeón arma de verdad.
+    .filter(([id]) => built(id) >= MIN_BUILT)
     .map(([id, item]) => {
       const { stats, special } = counters(id, item, covered);
       const part = (v: Partial<Profile>, t: Threat) => (v[t] ?? 0) * team[t];
@@ -307,19 +341,36 @@ export function advise(game: LiveGame, cat: Catalog): Advice | null {
       return { id, item, score, best };
     })
     .filter((x) => x.score >= MIN_SCORE)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, MAX_TIPS);
+    .sort((a, b) => b.score - a.score);
 
-  const tips = scored.map(({ id, item, best }) => {
+  const reason = (best: Threat): Reason => {
     const i = profiles.reduce((top, pr, j) => (weights[j] * pr[best] > weights[top] * profiles[top][best] ? j : top), 0);
     const e = enemies[i];
-    const who = `${champOf(e)?.name ?? e.championName} (${e.scores.kills}/${e.scores.deaths}/${e.scores.assists})`;
+    return { threat: best, champ: champOf(e)?.name ?? e.championName, kda: `${e.scores.kills}/${e.scores.deaths}/${e.scores.assists}` };
+  };
+  const gold = (tips: Tip[]) => (tips.length ? goldLine(tips[0].id, cat, owned, ap.currentGold) : null);
+
+  if (role && (game.gameData?.gameTime ?? Infinity) < START_S)
     return {
-      id,
-      name: item.name,
-      icon: `${DDRAGON}/cdn/${cat.version}/img/item/${item.image.full}`,
-      reason: REASON[best](who),
+      title: "start",
+      start: role.start.map((o) => ({ items: o.items.map((id) => ref(String(id))), share: o.games / role.games })),
+      tips: [],
+      gold: null,
     };
-  });
-  return { tips, gold: tips.length ? goldLine(tips[0].id, cat, owned, ap.currentGold) : "" };
+
+  // Antes del primer ítem completo: lo que más se compra primero; si además contrarresta, con su motivo.
+  const first = [...owned].some((id) => isCompleted(id, cat.items[id]))
+    ? []
+    : (role?.first ?? []).map((o) => String(o.items[0])).filter((id) => !owned.has(id) && cat.items[id]);
+  if (role && first.length) {
+    const tips = first.slice(0, MAX_TIPS).map((id): Tip => {
+      const hit = scored.find((x) => x.id === id);
+      const share = role.first.find((o) => String(o.items[0]) === id)!.games / role.games;
+      return { ...ref(id), share, ...(hit && { reason: reason(hit.best) }) };
+    });
+    return { title: "first", start: [], tips, gold: gold(tips) };
+  }
+
+  const tips = scored.slice(0, MAX_TIPS).map(({ id, best }): Tip => ({ ...ref(id), reason: reason(best) }));
+  return { title: "counter", start: [], tips, gold: gold(tips) };
 }
