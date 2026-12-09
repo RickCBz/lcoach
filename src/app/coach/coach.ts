@@ -1,4 +1,4 @@
-import { CONQUEROR, Effect, HEALERS, LETHAL_TEMPO, RULES } from "./rules";
+import { CONQUEROR, Effect, GROUPS, HEALERS, LETHAL_TEMPO, RULES } from "./rules";
 
 // --- Datos de entrada: Data Dragon y la API del juego (solo los campos que se usan) ---
 
@@ -246,8 +246,9 @@ const isBoots = (item: DdItem | undefined) => !!item?.tags.includes("Boots");
 
 function candidates(cat: Catalog, owned: Set<string>) {
   const hasBoots = [...owned].some((id) => isBoots(cat.items[id]) && id !== "1001");
+  const blocked = new Set(GROUPS.filter((g) => g.some((id) => owned.has(String(id)))).flat().map(String));
   return Object.entries(cat.items).filter(([id, it]) => {
-    if (owned.has(id) || Number(id) >= 10000 || !it.maps["11"] || !it.gold.purchasable) return false;
+    if (owned.has(id) || blocked.has(id) || Number(id) >= 10000 || !it.maps["11"] || !it.gold.purchasable) return false;
     if (it.requiredChampion || it.requiredAlly || it.tags.includes("Consumable") || it.tags.includes("Trinket")) return false;
     // Botas: solo las de nivel 2 (se hacen de las botas básicas) y si aún no tengo unas.
     if (isBoots(it)) return !hasBoots && !!it.from?.includes("1001");
@@ -297,6 +298,11 @@ export function advise(game: LiveGame, cat: Catalog): Advice | null {
 
   const owned = new Set(ids(me));
   const covered = new Set([...owned].flatMap((id) => RULES[id] ?? []));
+  // Cortacuras: no hace falta si en mi equipo ya hay uno armándose por cada curador enemigo.
+  const healers = profiles.filter((pr) => pr.healing >= 0.5).length;
+  const cutsHealing = (id: string) => !!RULES[id]?.includes("antiHeal");
+  const arming = game.allPlayers.filter((p) => p.team === me.team && p !== me && ids(p).some(cutsHealing)).length;
+  if (arming && healers <= arming) covered.add("antiHeal");
   const myChamp = champOf(me);
   const style = myStyle(me, myChamp, cat);
   const usesMana = /^man[aá]$/i.test(myChamp?.partype ?? "Maná");

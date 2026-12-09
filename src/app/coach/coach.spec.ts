@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { advise, Catalog, LiveGame, LivePlayer } from "./coach";
-import { CONQUEROR, RULES } from "./rules";
+import { CONQUEROR, GROUPS, RULES } from "./rules";
 import champs from "./fixtures/champion.json";
 import items from "./fixtures/item.json";
 import belveth22 from "./fixtures/belveth-min22.json";
@@ -48,6 +48,17 @@ const quiet: Spec[] = [
   { champ: "Leona", items: [3068], k: 0, d: 3, a: 3 },
 ];
 
+const healers: Spec[] = [
+  { champ: "Aatrox", items: [6610], k: 5, d: 1, a: 1, keystone: CONQUEROR },
+  { champ: "Vladimir", items: [3152], k: 3, d: 1, a: 2 },
+  { champ: "Warwick", items: [3153], k: 2, d: 2, a: 3, keystone: CONQUEROR },
+  { champ: "Soraka", items: [], k: 0, d: 2, a: 6 },
+  { champ: "Jinx", items: [3031], k: 2, d: 2, a: 2 },
+];
+const ANTIHEAL = Object.keys(RULES).filter((id) => RULES[id].includes("antiHeal"));
+const antiHealIn = (ids: string[]) => ids.filter((id) => ANTIHEAL.includes(id));
+const aatrox: Spec = { champ: "Aatrox", items: [6610, 3047], k: 7, d: 1, a: 1, keystone: CONQUEROR };
+
 describe("advise", () => {
   it("tanque contra un ADC de velocidad de ataque fedeado: Corazón de Hielo, Randuin o Punteras", () => {
     const jinx = { champ: "Jinx", items: [3031, 3006, 3094, 3046], k: 8, d: 1, a: 2 };
@@ -78,6 +89,45 @@ describe("advise", () => {
     expect(tipIds(game({ champ: "Malphite", items: [1001, 3068] }, allies, [varus, ...quiet]))).toContain("3110");
   });
 
+  it("todos los campeones sin maná (energía, furia, nada…): nunca ítems de maná", () => {
+    const varus = { champ: "Varus", items: [3153, 3124, 3006], k: 7, d: 2, a: 3 };
+    const sinMana = Object.values(cat.champs).filter((c) => !/^man[aá]$/i.test(c.partype));
+    expect(sinMana.length).toBeGreaterThan(15);
+    for (const c of sinMana)
+      for (const t of advise(game({ champ: c.id }, allies, [varus, ...quiet]), cat)!.tips)
+        expect(cat.items[t.id].stats["FlatMPPoolMod"] ?? 0, `${c.id}: ${t.name}`).toBe(0);
+  });
+
+  it("un solo curador y un aliado ya arma cortacuras: no lo sugiere", () => {
+    const me = { champ: "Darius", items: [3071] };
+    expect(antiHealIn(tipIds(game(me, allies, [aatrox, ...quiet])))).not.toEqual([]);
+    // El Llamado del Verdugo es componente: ya cuenta como «se lo está armando».
+    const conVerdugo = [{ champ: "LeeSin", items: [3123] }, ...allies.slice(1)];
+    expect(antiHealIn(tipIds(game(me, conVerdugo, [aatrox, ...quiet])))).toEqual([]);
+  });
+
+  it("varios curadores: lo sugiere aunque un aliado ya lo tenga", () => {
+    const conRecordatorio = [...allies.slice(0, 2), { champ: "Ezreal", items: [3033] }, allies[3]];
+    expect(antiHealIn(tipIds(game({ champ: "Darius", items: [3071] }, conRecordatorio, healers)))).not.toEqual([]);
+  });
+
+  it("ítems que el juego deja tener uno solo: no sugiere otro del mismo grupo", () => {
+    // Con Lord Dominik, Recordatorio Mortal comparte Último Suspiro aunque el enemigo se cure.
+    expect(tipIds(game({ champ: "Jinx", items: [3036, 3031, 3006] }, allies, healers))).not.toContain("3033");
+    const burst = [
+      { champ: "Syndra", items: [3089, 6655], k: 9, d: 1 },
+      { champ: "Leblanc", items: [3089, 6655], k: 8, d: 1 },
+      { champ: "Zed", items: [3142], k: 6, d: 1 },
+      ...quiet.slice(0, 2),
+    ];
+    const ids = tipIds(game({ champ: "Darius", items: [3053, 3071, 3047], k: 3, d: 2 }, allies, burst));
+    expect(ids.filter((id) => ["3156", "6673"].includes(id))).toEqual([]);
+  });
+
+  it("todos los ids de GROUPS existen en el catálogo", () => {
+    for (const id of GROUPS.flat()) expect(cat.items[id], String(id)).toBeDefined();
+  });
+
   it("asesino físico fedeado contra mí: protección física, no contra daño mágico", () => {
     const zed = { champ: "Zed", items: [3142, 6692, 3814], k: 9, d: 1, a: 1 };
     const ids = tipIds(game({ champ: "Jinx", items: [3031] }, allies, [zed, ...quiet]));
@@ -93,13 +143,6 @@ describe("advise", () => {
   });
 
   it("enemigos que se curan: anticuración de mi clase", () => {
-    const healers: Spec[] = [
-      { champ: "Aatrox", items: [6610], k: 5, d: 1, a: 1, keystone: CONQUEROR },
-      { champ: "Vladimir", items: [3152], k: 3, d: 1, a: 2 },
-      { champ: "Warwick", items: [3153], k: 2, d: 2, a: 3, keystone: CONQUEROR },
-      { champ: "Soraka", items: [], k: 0, d: 2, a: 6 },
-      { champ: "Jinx", items: [3031], k: 2, d: 2, a: 2 },
-    ];
     expect(tipIds(game({ champ: "Darius", items: [3071] }, allies, healers))).toContain("6609");
     expect(tipIds(game({ champ: "Lux", items: [6655] }, allies, healers))).toContain("3165");
     expect(tipIds(game({ champ: "Jinx", items: [3031] }, allies, healers))).toContain("3033");
