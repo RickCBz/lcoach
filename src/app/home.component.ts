@@ -34,8 +34,6 @@ export class HomeComponent implements OnInit, OnDestroy {
 
   ngOnDestroy() {
     this.unlisten?.();
-    // Si se cierra la ventana con el ejemplo abierto, que no quede flotando.
-    if (this.moving()) invoke("move_panel", { on: false });
   }
 
   donate() {

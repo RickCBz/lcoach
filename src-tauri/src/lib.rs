@@ -133,8 +133,10 @@ fn set_config(app: AppHandle, state: State<Shared>, mut cfg: Config) -> Result<(
 }
 
 /// Encendido: muestra un panel de ejemplo que se puede arrastrar. Apagado: guarda dónde quedó y vuelve al normal.
+/// Es async porque crea ventanas: en Windows, hacerlo desde un comando síncrono traba el hilo principal.
 #[tauri::command]
-fn move_panel(app: AppHandle, state: State<Shared>, on: bool) -> Result<(), String> {
+async fn move_panel(app: AppHandle, on: bool) -> Result<(), String> {
+    let state = app.state::<Shared>();
     if on {
         state.moving.store(true, Ordering::Relaxed);
         if let Some(w) = app.get_webview_window("overlay") {
@@ -235,7 +237,8 @@ fn panel_window(app: &AppHandle, label: &str) -> tauri::Result<tauri::WebviewWin
         .always_on_top(true)
         .skip_taskbar(true)
         .resizable(false)
-        .focusable(false)
+        // Windows no deja arrastrar una ventana que no se activa: el ejemplo sí puede tomar el foco.
+        .focusable(label != "overlay")
         .focused(false)
         .position(x, y)
         .build()
@@ -339,6 +342,12 @@ pub fn run() {
                 .build(),
         )
         .manage(Shared::default())
+        .on_window_event(|w, e| {
+            // Cerrar «Abrir» a mitad de mover guarda la posición y quita el ejemplo, como «Guardar posición».
+            if w.label() == "main" && matches!(e, tauri::WindowEvent::Destroyed) && w.state::<Shared>().moving.load(Ordering::Relaxed) {
+                tauri::async_runtime::spawn(move_panel(w.app_handle().clone(), false));
+            }
+        })
         .invoke_handler(tauri::generate_handler![in_game, get_config, set_config, move_panel])
         .setup(|app| {
             let cfg = load_config(app.handle());

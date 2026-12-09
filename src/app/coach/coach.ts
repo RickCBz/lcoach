@@ -291,7 +291,7 @@ export function advise(game: LiveGame, cat: Catalog, builds?: Builds): Advice | 
   if (!enemies.length) return null;
 
   // Amenaza del equipo enemigo: cada perfil pesa según qué tan fuerte va ese jugador comparado conmigo.
-  // Si todos van parejos conmigo suma 1; si van detrás, las amenazas bajan y no se sugiere nada.
+  // Si todos van parejos conmigo suma 1; si van detrás, el peso cae con el cuadrado y no se sugiere nada.
   const powers = enemies.map((p) => power(p, cat));
   const mine = power(me, cat);
   const profiles = enemies.map((p, i) => {
@@ -304,7 +304,7 @@ export function advise(game: LiveGame, cat: Catalog, builds?: Builds): Advice | 
     pr.magicBurst *= ahead;
     return pr;
   });
-  const weights = powers.map((pw) => pw / (5 * mine));
+  const weights = powers.map((pw) => (pw / mine) ** 2 / 5);
   const team = zero();
   profiles.forEach((pr, i) => THREATS.forEach((t) => (team[t] += weights[i] * pr[t])));
 
@@ -329,7 +329,8 @@ export function advise(game: LiveGame, cat: Catalog, builds?: Builds): Advice | 
 
   const scored = candidates(cat, owned)
     // Con datos del parche, solo lo que este campeón arma de verdad.
-    .filter(([id]) => built(id) >= MIN_BUILT)
+    // Las botas no entran en esas estadísticas (solo cuentan ítems completos).
+    .filter(([id, it]) => isTier2Boots(it) || built(id) >= MIN_BUILT)
     .map(([id, item]) => {
       const { stats, special } = counters(id, item, covered);
       const part = (v: Partial<Profile>, t: Threat) => (v[t] ?? 0) * team[t];

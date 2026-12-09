@@ -74,6 +74,19 @@ describe("advise", () => {
     expect(tipIds(belveth22 as unknown as LiveGame)).not.toContain("3026");
   });
 
+  it("equipo casi todo físico y por detrás de mí: ningún ítem defensivo", () => {
+    const me = { champ: "Jinx", items: [3031, 3006], k: 6, d: 1, a: 4 };
+    const behind = [
+      { champ: "Darius", items: [3071, 3047] },
+      { champ: "Vi", items: [3071] },
+      { champ: "Talon", items: [3142] },
+      { champ: "Caitlyn", items: [3031] },
+      { champ: "Leona", items: [3068] },
+    ].map((s) => ({ ...s, k: 1, d: 3, a: 1 }));
+    const ids = tipIds(game(me, allies, behind));
+    expect(ids.filter((id) => ["3026", "3156", "3053", "3814", "3157", "3102", "6333", "3143", "3110"].includes(id))).toEqual([]);
+  });
+
   it("enemigos muy por detrás de mí: ningún ítem defensivo", () => {
     const behind = quiet.map((s) => ({ ...s, k: 0, d: 6 }));
     const me = { champ: "Darius", items: [3071, 3053, 6333, 3047], k: 12, d: 1, a: 4 };
@@ -101,10 +114,12 @@ describe("advise", () => {
 
   it("un solo curador y un aliado ya arma cortacuras: no lo sugiere", () => {
     const me = { champ: "Darius", items: [3071] };
-    expect(antiHealIn(tipIds(game(me, allies, [aatrox, ...quiet])))).not.toEqual([]);
+    // Cota de Espinas puede seguir saliendo por su armadura contra Aatrox fedeado; lo que no debe es salir por la curación.
+    const forHealing = (g: LiveGame) => advise(g, cat)!.tips.filter((t) => t.reason?.threat === "healing").map((t) => t.id);
+    expect(antiHealIn(forHealing(game(me, allies, [aatrox, ...quiet])))).not.toEqual([]);
     // El Llamado del Verdugo es componente: ya cuenta como «se lo está armando».
     const conVerdugo = [{ champ: "LeeSin", items: [3123] }, ...allies.slice(1)];
-    expect(antiHealIn(tipIds(game(me, conVerdugo, [aatrox, ...quiet])))).toEqual([]);
+    expect(forHealing(game(me, conVerdugo, [aatrox, ...quiet]))).toEqual([]);
   });
 
   it("varios curadores: lo sugiere aunque un aliado ya lo tenga", () => {
@@ -204,7 +219,7 @@ describe("fases con estadísticas", () => {
       },
       Lux: { ALL: { games: 25, start: [opt([1056, 2003], 20)], first: [opt([6655], 15)], boots: [], items: [opt([6655], 20)] } },
       Darius: {
-        ALL: { games: 100, start: [], first: [], boots: [], items: [3071, 3053, 6333, 3156, 3742, 3065, 6610, 3047].map((i) => opt([i], 40)) },
+        ALL: { games: 100, start: [], first: [], boots: [], items: [3071, 3053, 6333, 3156, 3742, 3065, 6610].map((i) => opt([i], 40)) },
       },
     },
   } as unknown as Builds;
@@ -239,6 +254,12 @@ describe("fases con estadísticas", () => {
 
   it("campeón sin datos: salta a situacional sin fallar", () => {
     expect(advise(at(game({ champ: "Malphite" }, allies, quiet), 30), cat, builds)!.title).toBe("counter");
+  });
+
+  it("con datos del campeón: las botas se siguen sugiriendo (las estadísticas solo cuentan ítems completos)", () => {
+    const jinx = { champ: "Jinx", items: [3031, 3006, 3094, 3046], k: 8, d: 1, a: 2 };
+    const g = at(game({ champ: "Darius", items: [3071, 1001], k: 1, d: 2 }, allies, [jinx, ...quiet]), 900, "TOP");
+    expect(advise(g, cat, builds)!.tips.map((t) => t.id)).toContain("3047");
   });
 
   it("con datos del campeón: nunca sugiere ítems que no arma (Darius y el crítico)", () => {
