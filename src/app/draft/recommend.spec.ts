@@ -71,6 +71,11 @@ describe("recommend: pick", () => {
     expect(names({ enemies: ["LeeSin"] }, pool(["Ahri", "Poppy"]))[0]).toBe("Poppy");
   });
 
+  it("un rival con pocas partidas, sin líneas en las estadísticas, cuenta como posible rival", () => {
+    const builds: Builds = { patch: "16.24", champs: { Veigar: { ALL: rb(24) } } };
+    expect(names({ enemies: ["Veigar"] }, pool(["Ahri", "Katarina"]), builds)[0]).toBe("Katarina");
+  });
+
   it("si el rival contrarresta a mi principal, lo pasa detrás", () => {
     expect(names({ enemies: ["Katarina"] }, pool(["Veigar", "Zed"]))).toEqual(["Zed", "Veigar"]);
   });

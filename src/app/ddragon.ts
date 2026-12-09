@@ -1,7 +1,6 @@
-import { Catalog } from "./coach/coach";
-import type { Builds } from "./coach/items";
+import { Catalog, DDRAGON } from "./coach/coach";
+import type { Builds, Matchups } from "./coach/items";
 
-const DDRAGON = "https://ddragon.leagueoflegends.com";
 const KEY = "ddragon";
 
 const get = async (url: string) => {
@@ -43,6 +42,29 @@ export async function loadCatalog(locale: string): Promise<Catalog> {
 export async function loadBuilds(): Promise<Builds | undefined> {
   try {
     return await get("assets/builds.json");
+  } catch {
+    return undefined;
+  }
+}
+
+/** Los últimos parches de matchups.json en uno solo: más partidas pesan más que un parche nuevo con pocas. */
+export function sumPatches(file: { patches: Record<string, Matchups> }): Matchups {
+  const out: Matchups = {};
+  for (const m of Object.values(file.patches))
+    for (const [role, champs] of Object.entries(m))
+      for (const [champ, vs] of Object.entries(champs))
+        for (const [enemy, [games, wins]] of Object.entries(vs)) {
+          const g = (((out[role] ??= {})[champ] ??= {})[enemy] ??= [0, 0]);
+          g[0] += games;
+          g[1] += wins;
+        }
+  return out;
+}
+
+/** Enfrentamientos de los últimos parches (los genera `npm run stats`). */
+export async function loadMatchups(): Promise<Matchups | undefined> {
+  try {
+    return sumPatches(await get("assets/matchups.json"));
   } catch {
     return undefined;
   }

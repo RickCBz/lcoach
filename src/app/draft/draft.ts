@@ -69,11 +69,14 @@ function pick<T>(o: Record<string, T> | undefined, k: string): T | undefined {
   return found ? o[found] : undefined;
 }
 
-/** Qué parte de sus partidas juega `champ` en `role` (null sin datos). */
+/**
+ * Qué parte de sus partidas juega `champ` en `role`, o null sin datos. builds.json solo guarda las líneas
+ * con suficientes partidas: un campeón con pocas no tiene ninguna, y eso no dice dónde juega.
+ */
 function share(builds: Builds | undefined, champ: string, role: string | undefined): number | null {
   const roles = pick(builds?.champs, champ);
   const all = roles?.["ALL"]?.games;
-  if (!roles || !all || !role) return null;
+  if (!roles || !all || !role || Object.keys(roles).every((r) => r === "ALL")) return null;
   return (roles[role]?.games ?? 0) / all;
 }
 

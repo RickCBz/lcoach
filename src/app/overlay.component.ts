@@ -1,10 +1,12 @@
 import { Component, OnDestroy, OnInit, signal } from "@angular/core";
+import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Advice, advise, Catalog, LiveGame } from "./coach/coach";
-import type { Builds } from "./coach/items";
+import type { Builds, Matchups } from "./coach/items";
 import { Config, getConfig } from "./config";
-import { loadBuilds, loadCatalog } from "./ddragon";
+import { loadBuilds, loadCatalog, loadMatchups } from "./ddragon";
+import { Draft, recommend, SelectData, Why } from "./draft/draft";
 import { TEXTS } from "./i18n";
 
 /** Lo que muestra el panel de ejemplo al moverlo. */
@@ -23,27 +25,66 @@ export class OverlayComponent implements OnInit, OnDestroy {
   readonly moving = getCurrentWindow().label === "mover";
   /** Solo se repinta cuando cambia el consejo, no en cada lectura de la partida. */
   advice = signal<Advice | null>(null, { equal: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
+  /** En la selección de campeones, en lugar del consejo de ítems. */
+  draft = signal<Draft | null>(null, { equal: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
   noData = signal(false);
   opacity = signal(1);
   t = TEXTS["es"];
   private lang = "";
   private cat?: Catalog;
   private builds?: Builds;
+  private matchups?: Matchups;
+  private pool: Record<string, number[]> = {};
   private last: LiveGame | null = null;
+  private select: SelectData | null = null;
+  /** Lo último mandado a Rust para Listo, para no repetirlo en cada cambio de la selección. */
+  private sent = "";
   private unlisten: UnlistenFn[] = [];
 
   async ngOnInit() {
-    const [cfg, builds] = await Promise.all([getConfig(), loadBuilds()]);
+    const [cfg, builds, matchups] = await Promise.all([getConfig(), loadBuilds(), loadMatchups()]);
     this.builds = builds;
+    this.matchups = matchups;
     await this.apply(cfg);
     this.unlisten.push(await listen<Config>("config", (e) => this.apply(e.payload)));
-    if (!this.moving)
-      this.unlisten.push(
-        await listen<LiveGame | null>("game", (e) => {
-          this.last = e.payload;
-          this.refresh();
-        }),
-      );
+    if (this.moving) return;
+    this.unlisten.push(
+      await listen<LiveGame | null>("game", (e) => {
+        this.last = e.payload;
+        this.refresh();
+      }),
+      await listen<SelectData | null>("select", (e) => {
+        this.select = e.payload;
+        this.refresh();
+      }),
+    );
+    // El panel se abre después de que empezó la selección: lo que ya pasó se pide.
+    this.select = await invoke<SelectData | null>("get_select");
+    this.refresh();
+  }
+
+  /** El motivo, en el idioma del panel. */
+  why(w: Why | null): string {
+    const d = this.t.draft;
+    const lang = this.lang as "es" | "en" | "pt";
+    switch (w?.kind) {
+      case "counter":
+        return d.counter(w.enemy, w.text[lang] ?? w.text.es);
+      case "stats":
+        return d.stats(w.enemy, w.winrate, w.games);
+      case "synergy":
+        return w.text[lang] ?? w.text.es;
+      case "balance":
+        return d.balance(w.need);
+      case "threat":
+        return d.threat(w.mine, w.text ? (w.text[lang] ?? w.text.es) : null);
+      case "popular":
+        return d.popular;
+      case "main":
+        return d.main;
+      default:
+        return "";
+    }
   }
 
   ngOnDestroy() {
@@ -56,7 +97,8 @@ export class OverlayComponent implements OnInit, OnDestroy {
 
   private async apply(cfg: Config) {
     this.opacity.set(cfg.opacity);
-    if (cfg.lang === this.lang && this.cat) return;
+    this.pool = cfg.pool ?? {};
+    if (cfg.lang === this.lang && this.cat) return this.refresh();
     this.lang = cfg.lang;
     this.t = TEXTS[cfg.lang] ?? TEXTS["es"];
     try {
@@ -80,6 +122,25 @@ export class OverlayComponent implements OnInit, OnDestroy {
         gold: null,
       });
     }
+    if (this.select) {
+      const d = recommend(this.select, this.pool, cat, this.builds, this.matchups);
+      this.draft.set(d);
+      this.advice.set(null);
+      this.share(d);
+      return;
+    }
+    this.draft.set(null);
+    this.sent = "";
     this.advice.set(this.last ? advise(this.last, cat, this.builds) : null);
+  }
+
+  /** Lo que Listo puede seguir: el primero de la lista, como pick o como ban según el turno. */
+  private share(d: Draft | null) {
+    const first = d?.options[0]?.id ?? null;
+    const pick = { champion: d?.mode === "pick" ? first : null, ban: d?.mode === "ban" ? first : null, role: d?.role ?? "" };
+    const key = JSON.stringify(pick);
+    if (key === this.sent) return;
+    this.sent = key;
+    invoke("set_pick", pick);
   }
 }
