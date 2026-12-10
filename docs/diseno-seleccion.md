@@ -38,7 +38,6 @@ En la selección de campeones, el usuario quiere que L Coach le diga **cuál de 
 
 ## Restricciones
 - Todo legal: el cliente de LoL (LCU) se lee de forma local, Riot Match-V5 con la clave del usuario y nada de scrapear sitios de estadísticas.
-- Commits sin atribución a IA y sin credenciales.
 - No abrir ventanas ni compilar si el usuario está en partida.
 
 ## Enfoques
