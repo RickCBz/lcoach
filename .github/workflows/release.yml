@@ -37,7 +37,7 @@ jobs:
           $install = "Descarga ``L.Coach_${v}_x64-setup.exe`` y ábrelo para instalar. Si Windows muestra «Windows protegió tu PC», haz clic en **Más información** → **Ejecutar de todas formas**. Si ya tienes L Coach, actualízalo desde el botón de la app."
           "body<<NOTES_EOF`n$changes`n`n---`n$install`nNOTES_EOF" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
 
-      # La firma del actualizador usa la misma clave que Listo (secretos TAURI_SIGNING_*).
+      # Firma del actualizador: clave propia de L Coach (~/.tauri/lcoach.key), cargada en los secretos TAURI_SIGNING_*.
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
