@@ -316,8 +316,8 @@ kbd {
 }
 .row.you {
   border-top-color: transparent;
-  margin-inline: -8px;
-  padding-inline: 8px;
+  margin: 0 -12px;
+  padding: 7px 12px;
   border-radius: 10px;
   background: oklch(0.86 0.14 82 / 0.12);
 }
