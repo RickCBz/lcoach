@@ -62,6 +62,7 @@ npm run stats               # builds del parche (ver abajo)
 - [src-tauri/src/client.rs](src-tauri/src/client.rs): lee la selección de campeones del cliente de LoL (lockfile y API local, solo consultas: nunca elige ni banea). `LCOACH_LEAGUE_DIR` cambia la carpeta donde busca el lockfile, para probar con un cliente falso.
 - [src-tauri/src/lib.rs](src-tauri/src/lib.rs): bandeja, panel sobre el juego, atajo, ventana «Abrir» y `pick.json`.
 - [scripts/stats.ts](scripts/stats.ts): arma `src/assets/builds.json` (inicio, primer ítem e ítems que arma cada campeón por rol) con partidas de Challenger y Grandmaster del parche actual, y `src/assets/matchups.json` (quién le gana a quién en cada línea, de los 3 últimos parches), desde la API oficial de Riot (Match-V5). Se corre una vez por parche con una clave de [developer.riotgames.com](https://developer.riotgames.com) en la variable `RIOT_API_KEY`; tarda alrededor de media hora. La clave nunca se guarda en el repo.
+- [site](site): página de descarga, publicada en GitHub Pages ([pages.yml](.github/workflows/pages.yml)). En la sección «Liviana» falta la cifra de RAM: buscar `PENDIENTE-RAM` en `site/index.html`.
 
 ### Publicar una versión
 
