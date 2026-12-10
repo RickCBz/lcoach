@@ -65,7 +65,7 @@ npm run stats               # builds del parche (ver abajo)
 
 ### Publicar una versión
 
-Sube `version` en `package.json`, agrega su sección en [CHANGELOG.md](CHANGELOG.md) (el workflow falla sin ella y la usa como notas), une a `master` y crea el tag `vX.Y.Z`. [release.yml](.github/workflows/release.yml) compila el instalador y publica `latest.json`, que es lo que lee el botón «Buscar actualización». La firma del actualizador usa la misma clave que Listo: el repositorio necesita los secretos `TAURI_SIGNING_PRIVATE_KEY` y `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+Sube `version` en `package.json`, agrega su sección en [CHANGELOG.md](CHANGELOG.md) (el workflow falla sin ella y la usa como notas), une a `master` y crea el tag `vX.Y.Z`. [release.yml](.github/workflows/release.yml) compila el instalador y publica `latest.json`, que es lo que lee el botón «Buscar actualización». El actualizador verifica la firma con la clave pública de `tauri.conf.json`; la privada es `~/.tauri/lcoach.key` (propia de L Coach, no la de Listo). El repositorio necesita los secretos `TAURI_SIGNING_PRIVATE_KEY` (el contenido de ese archivo) y `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
 
 ### Privacidad
 
